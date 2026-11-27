@@ -10,11 +10,12 @@ from grist.service_account import (
     ServiceAccountsNotEnabledError,
     check_grist_key,
     is_service_account_email,
+    is_service_account_key,
     resolve_grist_api_key,
     service_account_expires_at,
     service_accounts_usable,
 )
-from grist.utils import GristKeyInsufficientAccessError
+from grist.utils import GristKeyInsufficientAccessError, GristKeyNoAccessError
 
 
 class TestIsServiceAccountEmail:
@@ -67,6 +68,22 @@ def _http_error(status: int) -> requests.HTTPError:
     response = requests.Response()
     response.status_code = status
     return requests.HTTPError(response=response)
+
+
+class TestIsServiceAccountKey:
+    """Tests unitaires pour is_service_account_key"""
+
+    def test_service_account_email(self):
+        client = MagicMock()
+        client.get_grist_user_email.return_value = "sa-1@serviceaccounts.invalid"
+        with patch("grist.service_account.GristClient", return_value=client):
+            assert is_service_account_key("https://grist.test", "sa-key") is True
+
+    def test_user_email(self):
+        client = MagicMock()
+        client.get_grist_user_email.return_value = "user@example.com"
+        with patch("grist.service_account.GristClient", return_value=client):
+            assert is_service_account_key("https://grist.test", "user-key") is False
 
 
 class TestServiceAccountsUsable:
@@ -150,6 +167,34 @@ class TestCheckGristKey:
 
         assert success is False
         assert "non autorisée" in message
+
+    def test_expired_service_account_key_fails_explicitly(self):
+        """Clé de SA expirée (401) -> message de péremption explicite"""
+        with (
+            patch(
+                "grist.service_account.require_owner_access",
+                side_effect=GristKeyNoAccessError(),
+            ),
+            patch("grist.service_account.is_service_account_key", return_value=True),
+        ):
+            success, message = check_grist_key("https://grist.test", "sa-key", "d")
+
+        assert success is False
+        assert "expiré" in message
+
+    def test_no_access_non_service_account_key(self):
+        """401 sans être un compte de service -> message d'accès générique"""
+        with (
+            patch(
+                "grist.service_account.require_owner_access",
+                side_effect=GristKeyNoAccessError(),
+            ),
+            patch("grist.service_account.is_service_account_key", return_value=False),
+        ):
+            success, message = check_grist_key("https://grist.test", "key", "d")
+
+        assert success is False
+        assert message == "Clé API sans accès au document Grist"
 
 
 class TestResolveGristApiKey:
