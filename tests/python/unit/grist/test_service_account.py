@@ -4,13 +4,17 @@ from unittest.mock import MagicMock, patch
 import pytest
 import requests
 
+from grist.base_url import GristBaseUrlNotAllowedError
 from grist.service_account import (
     ResolvedGristKey,
     ServiceAccountsNotEnabledError,
+    check_grist_key,
     is_service_account_email,
     resolve_grist_api_key,
     service_account_expires_at,
+    service_accounts_usable,
 )
+from grist.utils import GristKeyInsufficientAccessError
 
 
 class TestIsServiceAccountEmail:
@@ -63,6 +67,89 @@ def _http_error(status: int) -> requests.HTTPError:
     response = requests.Response()
     response.status_code = status
     return requests.HTTPError(response=response)
+
+
+class TestServiceAccountsUsable:
+    """Tests unitaires pour service_accounts_usable"""
+
+    def test_service_account_key_always_usable(self):
+        """Clé de compte de service -> utilisable, sans sonder l'instance."""
+        client = MagicMock()
+        client.get_grist_user_email.return_value = "sa-1@serviceaccounts.invalid"
+        with patch("grist.service_account.GristClient", return_value=client):
+            assert service_accounts_usable("https://grist.test", "sa-key") is True
+
+        client.service_accounts_enabled.assert_not_called()
+
+    def test_user_key_needs_enabled_service_accounts(self):
+        """Clé utilisateur -> utilisable seulement si l'instance active les comptes de service."""
+        client = MagicMock()
+        client.get_grist_user_email.return_value = "user@example.com"
+        client.service_accounts_enabled.return_value = False
+        with patch("grist.service_account.GristClient", return_value=client):
+            assert service_accounts_usable("https://grist.test", "user-key") is False
+
+        client.service_accounts_enabled.return_value = True
+        with patch("grist.service_account.GristClient", return_value=client):
+            assert service_accounts_usable("https://grist.test", "user-key") is True
+
+
+class TestCheckGristKey:
+    """Tests unitaires pour check_grist_key (test de connexion Grist)"""
+
+    def test_success(self):
+        """Clé propriétaire + comptes de service OK -> succès avec le nom du doc"""
+        with (
+            patch(
+                "grist.service_account.require_owner_access",
+                return_value={"name": "Doc"},
+            ),
+            patch("grist.service_account.service_accounts_usable", return_value=True),
+        ):
+            success, message = check_grist_key("https://grist.test", "key", "doc123")
+
+        assert success is True
+        assert "Doc" in message
+
+    def test_key_not_owner_fails(self):
+        """Clé non propriétaire -> échec, sans sonder les comptes de service"""
+        with (
+            patch(
+                "grist.service_account.require_owner_access",
+                side_effect=GristKeyInsufficientAccessError("editors"),
+            ),
+            patch("grist.service_account.service_accounts_usable") as mock_usable,
+        ):
+            success, message = check_grist_key("https://grist.test", "key", "doc123")
+
+        assert success is False
+        assert message == "Accès propriétaire requis sur le document Grist"
+        mock_usable.assert_not_called()
+
+    def test_user_key_without_service_accounts_fails(self):
+        """Clé utilisateur + instance sans comptes de service -> message explicite"""
+        with (
+            patch(
+                "grist.service_account.require_owner_access",
+                return_value={"name": "Doc"},
+            ),
+            patch("grist.service_account.service_accounts_usable", return_value=False),
+        ):
+            success, message = check_grist_key("https://grist.test", "user-key", "doc123")
+
+        assert success is False
+        assert "GRIST_ENABLE_SERVICE_ACCOUNTS" in message
+
+    def test_base_url_outside_whitelist(self):
+        """URL hors liste blanche -> échec, aucune requête émise"""
+        with patch(
+            "grist.service_account.require_owner_access",
+            side_effect=GristBaseUrlNotAllowedError("URL non autorisée"),
+        ):
+            success, message = check_grist_key("https://grist.evil.example", "key", "d")
+
+        assert success is False
+        assert "non autorisée" in message
 
 
 class TestResolveGristApiKey:

@@ -492,7 +492,7 @@ class TestEndpoints:
             ({"access": "owners"}, "Connexion à Grist réussie! Document: doc123"),
         ],
     )
-    @patch("app.require_owner_access")
+    @patch("grist.service_account.require_owner_access")
     def test_api_test_connection_grist_success(
         self, mock_access, client, doc_info, expected_message
     ):
@@ -519,7 +519,7 @@ class TestEndpoints:
         assert data["title"] is None
         mock_access.assert_called_once_with("https://grist.test.com", "key", "doc123")
 
-    @patch("app.require_owner_access")
+    @patch("grist.service_account.require_owner_access")
     def test_api_test_connection_grist(self, mock_access, client):
         """Clé non propriétaire → 200 success:false avec le message de la règle"""
         mock_access.side_effect = GristKeyInsufficientAccessError("editors")
@@ -542,6 +542,29 @@ class TestEndpoints:
         assert data["success"] is False
         assert data["message"] == "Accès propriétaire requis sur le document Grist"
         assert data["title"] is None
+
+    def test_api_test_connection_grist_user_key_without_service_accounts(
+        self, client, monkeypatch
+    ):
+        """Clé utilisateur + instance sans comptes de service -> échec explicite au test"""
+        monkeypatch.setattr(
+            "grist.service_account.service_accounts_usable", lambda base_url, api_key: False
+        )
+
+        response = client.post(
+            "/api/test-connection",
+            json={
+                "type": "grist",
+                "base_url": "https://grist.example.com/api",
+                "api_key": "user-key",
+                "doc_id": "docA",
+            },
+        )
+
+        assert response.status_code == 200
+        data = json.loads(response.data)
+        assert data["success"] is False
+        assert "GRIST_ENABLE_SERVICE_ACCOUNTS" in data["message"]
 
     @pytest.mark.parametrize("body", [{}, {"type": "autre"}])
     @patch.object(ConfigManager, "load_config_by_id")
@@ -884,7 +907,7 @@ class TestErrorHandling:
         assert data["success"] is False
         assert data["message"] == "Configuration non trouvée (id=999)"
 
-    @patch("app.require_owner_access")
+    @patch("grist.service_account.require_owner_access")
     def test_api_test_connection_grist_network_error(self, mock_access, client, caplog):
         """Erreur réseau Grist → Grist indisponible, cause journalisée en ERROR"""
         unavailable = GristUnavailableError()
@@ -918,7 +941,7 @@ class TestErrorHandling:
             for record in caplog.records
         )
 
-    @patch("app.require_owner_access")
+    @patch("grist.service_account.require_owner_access")
     def test_api_test_connection_grist_invalid_key(self, mock_access, client):
         """Clé API sans accès au document → 200 success:false"""
         mock_access.side_effect = GristKeyNoAccessError()
@@ -942,7 +965,7 @@ class TestErrorHandling:
         assert data["message"] == "Clé API sans accès au document Grist"
 
     @patch.object(ConfigManager, "load_config_by_id")
-    @patch("app.require_owner_access")
+    @patch("grist.service_account.require_owner_access")
     def test_api_test_connection_grist_with_otp_config_id(
         self, mock_test, mock_load, client
     ):
@@ -999,7 +1022,7 @@ class TestErrorHandling:
         assert "grist.hors-liste.example" in data["message"]
 
     @patch.object(ConfigManager, "load_config_by_id")
-    @patch("app.require_owner_access")
+    @patch("grist.service_account.require_owner_access")
     def test_api_test_connection_grist_with_both_key_and_otp_id(
         self, mock_test, mock_load, client
     ):

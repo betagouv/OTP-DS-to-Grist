@@ -48,14 +48,10 @@ from grist.base_url import (
 )
 from grist.service_account import (
     ServiceAccountsNotEnabledError,
+    check_grist_key,
     resolve_grist_api_key,
 )
-from grist.utils import (
-    GristKeyAccessError,
-    GristUnavailableError,
-    key_access_level,
-    require_owner_access,
-)
+from grist.utils import GristKeyAccessError, key_access_level
 from security.ip_blocklist import (
     is_whitelisted,
     parse_whitelist,
@@ -723,20 +719,7 @@ def api_test_connection():
                 ), 400
 
         title = None
-        try:
-            doc_info = require_owner_access(base_url, api_key, doc_id)
-        except GristBaseUrlNotAllowedError as error:
-            # Instance hors liste blanche : aucune requête n'a été émise
-            success, message = False, str(error)
-        except GristKeyAccessError as error:
-            if isinstance(error, GristUnavailableError):
-                logger.error(
-                    f"Test de l'API Grist impossible : {error.__cause__ or error}"
-                )
-            success, message = False, str(error)
-        else:
-            success = True
-            message = f"Connexion à Grist réussie! Document: {doc_info.get('name', doc_id)}"
+        success, message = check_grist_key(base_url, api_key, doc_id)
     else:
         return jsonify(
             {"success": False, "message": "Type de connexion inconnu"}

@@ -9,12 +9,21 @@ transmettre au document mais que l'on préfère ne pas stocker en base.
 """
 
 import datetime as dt
+import logging
 from dataclasses import dataclass
 
 from requests.exceptions import HTTPError
 
+from grist.base_url import GristBaseUrlNotAllowedError
 from grist.client import GristClient
-from grist.utils import GRIST_OWNER_ACCESS, require_owner_access
+from grist.utils import (
+    GRIST_OWNER_ACCESS,
+    GristKeyAccessError,
+    GristUnavailableError,
+    require_owner_access,
+)
+
+logger = logging.getLogger(__name__)
 
 # TLD des logins des comptes de service Grist (Login.SERVICE_ACCOUNTS_TLD dans
 # grist-core) : un profil dont l'email se termine par ce TLD est un compte de
@@ -24,6 +33,13 @@ SERVICE_ACCOUNTS_TLD = "serviceaccounts.invalid"
 # Préfixe du libellé des comptes de service créés, pour les rapprocher de
 # l'utilisateur Grist propriétaire de la clé fournie.
 SERVICE_ACCOUNT_LABEL_PREFIX = "OTP-DS-to-Grist"
+
+# Message affiché quand l'instance Grist n'a pas activé les comptes de service.
+SERVICE_ACCOUNTS_DISABLED_MESSAGE = (
+    "Les comptes de service ne sont pas activés sur cette instance Grist : "
+    "fournissez une clé de compte de service, ou activez "
+    "GRIST_ENABLE_SERVICE_ACCOUNTS côté serveur."
+)
 
 
 class ServiceAccountsNotEnabledError(Exception):
@@ -55,6 +71,43 @@ def service_account_expires_at(today: dt.date | None = None) -> str:
     return f"{expiry.isoformat()}T00:00:00.000Z"
 
 
+def service_accounts_usable(base_url: str, api_key: str) -> bool:
+    """
+    Si une clé utilisateur pourra être remplacée par un compte de service sur
+    cette instance : toujours oui pour une clé de compte de service, sinon
+    seulement si l'instance active les comptes de service (sonde en lecture,
+    aucun compte créé).
+    """
+    client = GristClient(base_url, api_key)
+    if is_service_account_email(client.get_grist_user_email()):
+        return True
+
+    return client.service_accounts_enabled()
+
+
+def check_grist_key(base_url: str, api_key: str, doc_id: str) -> tuple[bool, str]:
+    """
+    Test de connexion Grist pour une clé (saisie ou stockée) : accès
+    propriétaire requis, et pour une clé d'utilisateur l'instance doit
+    accepter les comptes de service (elle sera remplacée à la sauvegarde).
+    """
+    try:
+        doc_info = require_owner_access(base_url, api_key, doc_id)
+    except GristBaseUrlNotAllowedError as error:
+        # Instance hors liste blanche : aucune requête n'a été émise
+        return False, str(error)
+    except GristUnavailableError as error:
+        logger.error(f"Test de l'API Grist impossible : {error.__cause__ or error}")
+        return False, str(error)
+    except GristKeyAccessError as error:
+        return False, str(error)
+
+    if not service_accounts_usable(base_url, api_key):
+        return False, SERVICE_ACCOUNTS_DISABLED_MESSAGE
+
+    return True, f"Connexion à Grist réussie! Document: {doc_info.get('name', doc_id)}"
+
+
 def resolve_grist_api_key(base_url: str, api_key: str, doc_id: str) -> ResolvedGristKey:
     """
     Clé API Grist à stocker pour la configuration.
@@ -82,9 +135,7 @@ def resolve_grist_api_key(base_url: str, api_key: str, doc_id: str) -> ResolvedG
     except HTTPError as error:
         if error.response is not None and error.response.status_code == 404:
             raise ServiceAccountsNotEnabledError(
-                "Les comptes de service ne sont pas activés sur cette instance "
-                "Grist : fournissez une clé de compte de service, ou activez "
-                "GRIST_ENABLE_SERVICE_ACCOUNTS côté serveur."
+                SERVICE_ACCOUNTS_DISABLED_MESSAGE
             ) from error
         raise
 
