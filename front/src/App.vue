@@ -5,7 +5,7 @@ import SyncProgress from './components/SyncProgress.vue'
 import SyncSeriesTable from './components/SyncSeriesTable.vue'
 import { useSyncHistory } from './composables/useSyncHistory'
 import NotificationToast from './components/NotificationToast.vue'
-import OtpAlert from './components/OtpAlert.vue'
+import OtpAlert from './components/ui/OtpAlert.vue'
 import { isWidgetReadOnly } from './utils/gristContext'
 
 // Accès au document : `null` tant qu'il est inconnu. En lecture seule, aucun

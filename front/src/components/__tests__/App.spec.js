@@ -3,7 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 
 import App from '../../App.vue'
 import SyncSeriesTable from '../SyncSeriesTable.vue'
-import OtpAlert from '../OtpAlert.vue'
+import OtpAlert from '../ui/OtpAlert.vue'
 import { useSyncHistory } from '../../composables/useSyncHistory'
 import { isWidgetReadOnly } from '../../utils/gristContext'
 
