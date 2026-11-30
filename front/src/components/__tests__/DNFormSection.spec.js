@@ -425,6 +425,25 @@ describe('Auto-save', () => {
     expect(wrapper.emitted('save')).toBeFalsy()
   })
 
+  it('auto-saves once the Grist error is resolved after DN inputs were edited', async () => {
+    const wrapper = mount(DNFormSection, {
+      props: { index: 0, gristError: 'Clé API Grist invalide' },
+      global: globalComponents
+    })
+
+    await wrapper.find('[data-test-id="dn-token"]').setValue('token')
+    await wrapper.find('[data-test-id="dn-number"]').setValue('12345')
+    await flushPromises()
+
+    expect(wrapper.emitted('save')).toBeFalsy()
+
+    await wrapper.setProps({ gristError: '' })
+    await flushPromises()
+
+    expect(wrapper.emitted('save')).toBeTruthy()
+    expect(wrapper.emitted('save')[0]).toEqual([0])
+  })
+
   it('does not auto-save while the DN connection test fails, then auto-saves once it succeeds', async () => {
     globalThis.fetch = vi.fn(() =>
       Promise.resolve({ ok: true, json: () => Promise.resolve({ success: false, message: 'Token invalide' }) })
