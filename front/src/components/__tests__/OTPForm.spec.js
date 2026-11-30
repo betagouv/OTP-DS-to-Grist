@@ -1,11 +1,12 @@
 import { vi, describe, beforeEach, afterEach, it, expect } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { mount, flushPromises } from '@vue/test-utils'
 
 import OTPForm from '../OTPForm.vue'
 import GristFormSection from '../GristFormSection.vue'
 import DNFormSection from '../DNFormSection.vue'
 import OtpAlert from '../ui/OtpAlert.vue'
 import { useSyncTask } from '../../composables/useSyncTask'
+import { DsfrInput, DsfrInputGroup, DsfrMultiselect } from '@gouvminint/vue-dsfr'
 
 // Requêtes transmises telles quelles au `fetch` simulé par le test : le jeton
 // widget est vérifié par les tests d'apiClient
@@ -16,6 +17,11 @@ vi.mock('../../utils/apiClient', () => ({
 // Chaque test pose son contexte Grist simulé sur `globalThis.getGristContext`
 vi.mock('../../utils/gristContext', () => ({
   getGristContext: (...args) => globalThis.getGristContext(...args)
+}))
+
+// Debounce exécuté en microtask, comme dans DNFormSection.spec.js
+vi.mock('../../utils/debounce', () => ({
+  debounce: (fn) => (...args) => Promise.resolve().then(() => fn(...args))
 }))
 
 describe('hasUnsavedSection computation', () => {
@@ -286,6 +292,84 @@ describe('Save button action', () => {
     })
   })
 
+})
+
+describe('Auto-save scenario: DN filled before Grist', () => {
+  const mockContext = {
+    params: '?grist_base_url=https%3A%2F%2Fgrist.example.com%2Fapi',
+    userId: '5',
+    docId: 'doc-123',
+    baseUrl: 'https://grist.example.com/api'
+  }
+
+  const saveCalls = () =>
+    globalThis.fetch.mock.calls.filter(([url, options]) => url === '/api/config' && options?.method === 'POST')
+
+  beforeEach(() => {
+    globalThis.getGristContext = vi.fn().mockResolvedValue(mockContext)
+    window.HELP_LINKS = {
+      token_api: 'https://fake-url.example.com/token-api',
+      grist_api_key: 'https://fake-url.example.com/grist-api-key',
+      faq: 'https://fake-url.example.com/faq'
+    }
+  })
+
+  afterEach(() => {
+    delete globalThis.getGristContext
+    delete globalThis.fetch
+    delete window.HELP_LINKS
+    vi.restoreAllMocks()
+  })
+
+  it('saves the config once the Grist key is validated after DN inputs', async () => {
+    let configLoads = 0
+    globalThis.fetch = vi.fn((url, options) => {
+      const respond = (data) => Promise.resolve({ ok: true, json: () => Promise.resolve(data) })
+      const method = options?.method || 'GET'
+
+      if (String(url).includes('/api/test-connection')) return respond({ success: true, title: 'Démarche test' })
+      if (String(url).includes('/api/groups')) return respond([])
+      if (String(url).includes('/api/schedule')) return respond({ success: true, enabled: false })
+      if (url === '/api/config' && method === 'POST') return respond({ success: true, otp_config_id: 1 })
+      if (String(url).startsWith('/api/config')) {
+        configLoads += 1
+
+        return respond(configLoads === 1
+          ? { configs: [] }
+          : { configs: [{ otp_config_id: 1, demarche_number: '12345', has_ds_token: true, has_grist_key: true, grist_base_url: mockContext.baseUrl }] })
+      }
+
+      return respond({ success: true })
+    })
+
+    const wrapper = mount(OTPForm, {
+      global: { components: { DsfrInput, DsfrInputGroup, DsfrMultiselect } }
+    })
+    await flushPromises()
+
+    // Saisie DN d'abord : test de connexion OK, mais pas de sauvegarde tant que Grist n'est pas validé
+    await wrapper.find('[data-test-id="dn-token"]').setValue('dn-token')
+    await wrapper.find('[data-test-id="dn-number"]').setValue('12345')
+    await flushPromises()
+
+    expect(saveCalls()).toHaveLength(0)
+
+    // Puis la clé Grist : sa validation doit ré-armer l'auto-save de la section DN
+    await wrapper.find('[data-test-id="grist-token"]').setValue('grist-token')
+    await flushPromises()
+
+    const saves = saveCalls()
+    expect(saves).toHaveLength(1)
+    expect(JSON.parse(saves[0][1].body)).toMatchObject({
+      ds_api_token: 'dn-token',
+      demarche_number: '12345',
+      grist_api_key: 'grist-token'
+    })
+
+    // Après le rechargement, la config est enregistrée
+    await flushPromises()
+    expect(wrapper.vm.hasSavedConfig).toBe(true)
+  })
 })
 
 describe('Config loading on mount', () => {

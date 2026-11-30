@@ -121,13 +121,13 @@ const configValid = computed(() =>
 
 const debouncedValidate = debounce(validateDSConnection)
 
-// NOTE : une section DN post édition et bloquée par une erreur
-// de connexion Grist ne sera pas re-sauvegardée quand l'erreur se règle
-// (les modifications du bloc Grist ne ré-arment pas l'auto-save).
-// Cas à traiter dans la tâche 393.
 const debouncedAutoSave = debounce(() => {
   if (isDirty.value && configValid.value && !sectionEmpty.value) emit('save', props.index)
 }, 1500)
+
+// Ré-arme l'auto-save quand l'erreur Grist se règle : une section DN éditée
+// avant la validation de la clé Grist est alors sauvegardée (tâche 393)
+watch(() => props.gristError, () => debouncedAutoSave())
 
 const handleDNInputsChange = () => {
   isDirty.value = true
