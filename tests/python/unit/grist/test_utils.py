@@ -102,9 +102,10 @@ class TestNormalizeColumnName:
         assert a != b
 
 
-def _http_error(status_code: int) -> requests.exceptions.HTTPError:
+def _http_error(status_code: int, text: str = "") -> requests.exceptions.HTTPError:
     response = requests.Response()
     response.status_code = status_code
+    response._content = text.encode()
 
     return requests.exceptions.HTTPError(response=response)
 
@@ -158,12 +159,16 @@ class TestRequireOwnerAccess:
 
     @pytest.mark.parametrize("status_code", [401, 403, 404])
     def test_key_without_document_access(self, monkeypatch, status_code):
-        _patch_grist_client(monkeypatch, error=_http_error(status_code))
+        _patch_grist_client(
+            monkeypatch, error=_http_error(status_code, "Service Account has expired")
+        )
 
         with pytest.raises(GristKeyNoAccessError) as raised:
             require_owner_access(BASE_URL, "key", "docA")
 
         assert str(raised.value) == "Clé API sans accès au document Grist"
+        assert raised.value.status_code == status_code
+        assert raised.value.response_text == "Service Account has expired"
 
     @pytest.mark.parametrize(
         "error",

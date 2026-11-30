@@ -569,15 +569,15 @@ class TestEndpoints:
     def test_api_test_connection_grist_expired_service_account(
         self, client, monkeypatch
     ):
-        """Clé de compte de service expirée (401) -> message de péremption explicite"""
+        """Clé de SA expirée (401 « Service Account has expired ») -> message de péremption explicite"""
+        response = requests.Response()
+        response.status_code = 401
+        response._content = b'{"message": "Service Account has expired"}'
         grist_client = MagicMock()
         grist_client.return_value.get_document_info.side_effect = (
-            requests.exceptions.HTTPError(response=MagicMock(status_code=401))
+            requests.exceptions.HTTPError(response=response)
         )
         monkeypatch.setattr("grist.utils.GristClient", grist_client)
-        monkeypatch.setattr(
-            "grist.service_account.is_service_account_key", lambda base_url, key: True
-        )
 
         response = client.post(
             "/api/test-connection",

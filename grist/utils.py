@@ -36,8 +36,10 @@ class GristKeyAccessError(Exception):
 class GristKeyNoAccessError(GristKeyAccessError):
     """La clé API ne voit pas le document (401, 403 ou 404)."""
 
-    def __init__(self) -> None:
+    def __init__(self, status_code: int | None = None, response_text: str = "") -> None:
         super().__init__("Clé API sans accès au document Grist")
+        self.status_code = status_code
+        self.response_text = response_text
 
 
 class GristKeyInsufficientAccessError(GristKeyAccessError):
@@ -71,7 +73,8 @@ def require_owner_access(base_url: str, api_key: str, doc_id: str) -> dict[str, 
             error.response.status_code if error.response is not None else None
         )
         if status_code in (401, 403, 404):
-            raise GristKeyNoAccessError() from error
+            response_text = error.response.text if error.response is not None else ""
+            raise GristKeyNoAccessError(status_code, response_text) from error
         raise GristUnavailableError() from error
     except Exception as error:
         raise GristUnavailableError() from error

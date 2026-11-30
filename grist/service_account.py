@@ -49,13 +49,6 @@ SERVICE_ACCOUNT_EXPIRED_MESSAGE = (
     "créez-en un nouveau ou renouvelez son expiration."
 )
 
-# Message affiché quand la clé est celle d'un compte de service expiré
-# (Grist répond 401 « Service Account has expired »).
-SERVICE_ACCOUNT_EXPIRED_MESSAGE = (
-    "Le compte de service Grist a expiré (péremption atteinte) : "
-    "créez-en un nouveau ou renouvelez son expiration."
-)
-
 
 class ServiceAccountsNotEnabledError(Exception):
     """L'instance Grist cible n'a pas activé les comptes de service."""
@@ -86,13 +79,6 @@ def service_account_expires_at(today: dt.date | None = None) -> str:
     return f"{expiry.isoformat()}T00:00:00.000Z"
 
 
-def is_service_account_key(base_url: str, api_key: str) -> bool:
-    """Si la clé API appartient à un compte de service (email du profil)."""
-    return is_service_account_email(
-        GristClient(base_url, api_key).get_grist_user_email()
-    )
-
-
 def service_accounts_usable(base_url: str, api_key: str) -> bool:
     """
     Si une clé utilisateur pourra être remplacée par un compte de service sur
@@ -121,10 +107,11 @@ def check_grist_key(base_url: str, api_key: str, doc_id: str) -> tuple[bool, str
     except GristUnavailableError as error:
         logger.error(f"Test de l'API Grist impossible : {error.__cause__ or error}")
         return False, str(error)
-    except GristKeyNoAccessError:
-        # Un compte de service expiré répond 401 : le distinguer d'un simple
-        # refus d'accès pour signaler la péremption.
-        if is_service_account_key(base_url, api_key):
+    except GristKeyNoAccessError as error:
+        # Un compte de service expiré répond 401 « Service Account has expired »
+        # à toute requête, y compris sur le document : le distinguer d'un
+        # simple refus d'accès (403/404) d'une clé valide non rattachée au doc.
+        if error.status_code == 401 and "expired" in error.response_text.lower():
             return False, SERVICE_ACCOUNT_EXPIRED_MESSAGE
 
         return False, str(GristKeyNoAccessError())
