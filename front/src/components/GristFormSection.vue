@@ -134,7 +134,11 @@ defineExpose({
     docId: docId.value,
     baseUrl: baseUrl.value,
     token: inputGristToken.value
-  })
+  }),
+  // Ouvre le volet Grist (utilisé quand une erreur de connexion est signalée)
+  open: () => {
+    activeAccordion.value = 0
+  }
 })
 
 </script>

@@ -22,6 +22,7 @@ const emit = defineEmits(['config-loaded', 'title-loaded'])
 const { setCurrentTaskId, setTasks } = useSyncTask()
 const { notify } = useNotification()
 const gristError = ref(null)
+const dnErrors = ref([])
 const dnSectionRefs = ref([])
 const gristSectionRef = ref(null)
 const configError = ref(null)
@@ -101,6 +102,16 @@ watch(configs, (sections) => {
   const emptyIndex = sections.findIndex(config => !config || !config.otp_config_id)
   activeDnAccordion.value = loaded.value ? emptyIndex : -1
 }, { immediate: true })
+
+// Une erreur de connexion ouvre le volet concerné pour la rendre visible
+watch(gristError, (error) => {
+  if (error) gristSectionRef.value?.open()
+})
+
+watch(dnErrors, (errors) => {
+  const index = errors.findIndex((error) => error)
+  if (index >= 0) activeDnAccordion.value = index
+}, { deep: true })
 
 onMounted(loadConfig)
 
@@ -288,6 +299,7 @@ const handleAddDemarche = async () => {
       @delete="handleDelete"
       @sync="handleSync"
       @title-loaded="(demarcheNumber, title) => emit('title-loaded', demarcheNumber, title)"
+      @error-update="dnErrors[index] = $event"
       @clear-error="actionErrors[index] = null"
     />
   </DsfrAccordionsGroup>

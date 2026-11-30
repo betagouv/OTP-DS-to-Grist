@@ -1820,3 +1820,57 @@ describe('Service account notification on save', () => {
     ).toBe(false)
   })
 })
+
+describe('Volets ouverts automatiquement sur erreur de connexion', () => {
+  const mountForm = async (configs = [{ otp_config_id: 1 }]) => {
+    globalThis.getGristContext = vi.fn().mockResolvedValue({
+      params: '?grist_base_url=https%3A%2F%2Fgrist.example.com%2Fapi',
+      docId: 'doc-123'
+    })
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ configs })
+    })
+    const gristOpen = vi.fn()
+    const wrapper = mount(OTPForm, {
+      global: {
+        stubs: {
+          DNFormSection: { name: 'DNFormSection', template: '<div />' },
+          GristFormSection: {
+            name: 'GristFormSection',
+            template: '<div />',
+            methods: { open: gristOpen }
+          }
+        }
+      }
+    })
+    await new Promise(process.nextTick)
+    await wrapper.vm.$nextTick()
+
+    return { wrapper, gristOpen }
+  }
+
+  afterEach(() => {
+    delete globalThis.getGristContext
+    vi.restoreAllMocks()
+  })
+
+  it('ouvre le volet Grist quand une erreur de connexion Grist est reçue', async () => {
+    const { wrapper, gristOpen } = await mountForm()
+
+    wrapper.findComponent({ name: 'GristFormSection' }).vm.$emit('error-update', 'Clé invalide')
+    await wrapper.vm.$nextTick()
+
+    expect(gristOpen).toHaveBeenCalled()
+  })
+
+  it('ouvre la section DN concernée quand une erreur DN est reçue', async () => {
+    const { wrapper } = await mountForm([{ otp_config_id: 1 }, { otp_config_id: 2 }])
+    const sections = wrapper.findAllComponents({ name: 'DNFormSection' })
+
+    sections[1].vm.$emit('error-update', 'Erreur de connexion DN')
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.vm.activeDnAccordion).toBe(1)
+  })
+})
