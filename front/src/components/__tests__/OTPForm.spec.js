@@ -7,6 +7,7 @@ import DNFormSection from '../DNFormSection.vue'
 import OtpAlert from '../ui/OtpAlert.vue'
 import { useSyncTask } from '../../composables/useSyncTask'
 import { DsfrInput, DsfrInputGroup, DsfrMultiselect } from '@gouvminint/vue-dsfr'
+import { useNotification } from '../../composables/useNotification'
 
 // Requêtes transmises telles quelles au `fetch` simulé par le test : le jeton
 // widget est vérifié par les tests d'apiClient
@@ -1753,5 +1754,123 @@ describe('Demarche section title', () => {
     const wrapper = await mountWithConfigs([])
 
     expect(title(wrapper)).toBe('2. Démarche numérique (0)')
+  })
+})
+
+describe('Service account notification on save', () => {
+  const mountAndSave = async (saveResult) => {
+    globalThis.getGristContext = vi.fn().mockResolvedValue({
+      params: '?grist_base_url=https%3A%2F%2Fgrist.example.com%2Fapi',
+      docId: 'doc-123'
+    })
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve(saveResult)
+    })
+    globalThis.fetch = mockFetch
+
+    const wrapper = mount(OTPForm, {
+      global: { stubs: { GristFormSection: true, DNFormSection: true } }
+    })
+    await new Promise(process.nextTick)
+    await wrapper.vm.$nextTick()
+
+    wrapper.getComponent(GristFormSection).vm.$emit('error-update', '')
+    wrapper.getComponent(DNFormSection).vm.$emit('error-update', '')
+    wrapper.getComponent(GristFormSection).vm.getData = () => ({
+      baseUrl: 'https://grist.example.com',
+      token: 'grist-token'
+    })
+    wrapper.getComponent(DNFormSection).vm.getData = () => ({
+      token: 'dn-token',
+      demarche_number: '12345'
+    })
+    await wrapper.vm.$nextTick()
+    wrapper.getComponent(DNFormSection).vm.$emit('save', 0)
+    await wrapper.vm.$nextTick()
+    await new Promise(process.nextTick)
+
+    return wrapper
+  }
+
+  afterEach(() => {
+    delete globalThis.getGristContext
+    vi.restoreAllMocks()
+  })
+
+  it('notifies when a service account was created', async () => {
+    const { notifications } = useNotification()
+    notifications.value = []
+
+    await mountAndSave({ success: true, otp_config_id: 1, service_account_created: true })
+
+    expect(
+      notifications.value.some((n) => n.message.includes('compte de service'))
+    ).toBe(true)
+  })
+
+  it('does not notify about a service account otherwise', async () => {
+    const { notifications } = useNotification()
+    notifications.value = []
+
+    await mountAndSave({ success: true, otp_config_id: 1 })
+
+    expect(
+      notifications.value.some((n) => n.message.includes('compte de service'))
+    ).toBe(false)
+  })
+})
+
+describe('Volets ouverts automatiquement sur erreur de connexion', () => {
+  const mountForm = async (configs = [{ otp_config_id: 1 }]) => {
+    globalThis.getGristContext = vi.fn().mockResolvedValue({
+      params: '?grist_base_url=https%3A%2F%2Fgrist.example.com%2Fapi',
+      docId: 'doc-123'
+    })
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ configs })
+    })
+    const gristOpen = vi.fn()
+    const wrapper = mount(OTPForm, {
+      global: {
+        stubs: {
+          DNFormSection: { name: 'DNFormSection', template: '<div />' },
+          GristFormSection: {
+            name: 'GristFormSection',
+            template: '<div />',
+            methods: { open: gristOpen }
+          }
+        }
+      }
+    })
+    await new Promise(process.nextTick)
+    await wrapper.vm.$nextTick()
+
+    return { wrapper, gristOpen }
+  }
+
+  afterEach(() => {
+    delete globalThis.getGristContext
+    vi.restoreAllMocks()
+  })
+
+  it('ouvre le volet Grist quand une erreur de connexion Grist est reçue', async () => {
+    const { wrapper, gristOpen } = await mountForm()
+
+    wrapper.findComponent({ name: 'GristFormSection' }).vm.$emit('error-update', 'Clé invalide')
+    await wrapper.vm.$nextTick()
+
+    expect(gristOpen).toHaveBeenCalled()
+  })
+
+  it('ouvre la section DN concernée quand une erreur DN est reçue', async () => {
+    const { wrapper } = await mountForm([{ otp_config_id: 1 }, { otp_config_id: 2 }])
+    const sections = wrapper.findAllComponents({ name: 'DNFormSection' })
+
+    sections[1].vm.$emit('error-update', 'Erreur de connexion DN')
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.vm.activeDnAccordion).toBe(1)
   })
 })

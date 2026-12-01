@@ -22,6 +22,7 @@ const emit = defineEmits(['config-loaded', 'title-loaded'])
 const { setCurrentTaskId, setTasks } = useSyncTask()
 const { notify } = useNotification()
 const gristError = ref(null)
+const dnErrors = ref([])
 const dnSectionRefs = ref([])
 const gristSectionRef = ref(null)
 const configError = ref(null)
@@ -102,6 +103,16 @@ watch(configs, (sections) => {
   activeDnAccordion.value = loaded.value ? emptyIndex : -1
 }, { immediate: true })
 
+// Une erreur de connexion ouvre le volet concerné pour la rendre visible
+watch(gristError, (error) => {
+  if (error) gristSectionRef.value?.open()
+})
+
+watch(dnErrors, (errors) => {
+  const index = errors.findIndex((error) => error)
+  if (index >= 0) activeDnAccordion.value = index
+}, { deep: true })
+
 onMounted(loadConfig)
 
 const handleSave = async (index) => {
@@ -152,6 +163,11 @@ const handleSave = async (index) => {
       await loadConfig()
       pendingOpenId = null
       if (!actionErrors.value[index]) notify('Configuration sauvegardée', 'success')
+      if (result.service_account_created)
+        notify(
+          'Un compte de service Grist a été créé et rattaché au document',
+          'success'
+        )
     } else {
       actionErrors.value[index] = result.message || 'Erreur lors de la sauvegarde'
     }
@@ -283,6 +299,7 @@ const handleAddDemarche = async () => {
       @delete="handleDelete"
       @sync="handleSync"
       @title-loaded="(demarcheNumber, title) => emit('title-loaded', demarcheNumber, title)"
+      @error-update="dnErrors[index] = $event"
       @clear-error="actionErrors[index] = null"
     />
   </DsfrAccordionsGroup>

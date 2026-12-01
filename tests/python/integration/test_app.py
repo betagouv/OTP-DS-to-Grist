@@ -2,7 +2,7 @@ import json
 import logging
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 import requests
@@ -13,6 +13,7 @@ from configuration.config_manager import ConfigIncompleteError, ConfigNotFoundEr
 from dn.client import DemarcheNoAccessError, DnUnavailableError
 from grist.base_url import GristBaseUrlImmutableError, GristBaseUrlNotAllowedError
 from grist.client import GristClient
+from grist.service_account import ResolvedGristKey, ServiceAccountsNotEnabledError
 from grist.utils import (
     GristKeyInsufficientAccessError,
     GristKeyNoAccessError,
@@ -491,7 +492,7 @@ class TestEndpoints:
             ({"access": "owners"}, "Connexion à Grist réussie! Document: doc123"),
         ],
     )
-    @patch("app.require_owner_access")
+    @patch("grist.service_account.require_owner_access")
     def test_api_test_connection_grist_success(
         self, mock_access, client, doc_info, expected_message
     ):
@@ -518,7 +519,7 @@ class TestEndpoints:
         assert data["title"] is None
         mock_access.assert_called_once_with("https://grist.test.com", "key", "doc123")
 
-    @patch("app.require_owner_access")
+    @patch("grist.service_account.require_owner_access")
     def test_api_test_connection_grist(self, mock_access, client):
         """Clé non propriétaire → 200 success:false avec le message de la règle"""
         mock_access.side_effect = GristKeyInsufficientAccessError("editors")
@@ -541,6 +542,57 @@ class TestEndpoints:
         assert data["success"] is False
         assert data["message"] == "Accès propriétaire requis sur le document Grist"
         assert data["title"] is None
+
+    def test_api_test_connection_grist_user_key_without_service_accounts(
+        self, client, monkeypatch
+    ):
+        """Clé utilisateur + instance sans comptes de service -> échec explicite au test"""
+        monkeypatch.setattr(
+            "grist.service_account.service_accounts_usable", lambda base_url, api_key: False
+        )
+
+        response = client.post(
+            "/api/test-connection",
+            json={
+                "type": "grist",
+                "base_url": "https://grist.example.com/api",
+                "api_key": "user-key",
+                "doc_id": "docA",
+            },
+        )
+
+        assert response.status_code == 200
+        data = json.loads(response.data)
+        assert data["success"] is False
+        assert "GRIST_ENABLE_SERVICE_ACCOUNTS" in data["message"]
+
+    def test_api_test_connection_grist_expired_service_account(
+        self, client, monkeypatch
+    ):
+        """Clé de SA expirée (401 « Service Account has expired ») -> message de péremption explicite"""
+        response = requests.Response()
+        response.status_code = 401
+        response._content = b'{"message": "Service Account has expired"}'
+        grist_client = MagicMock()
+        grist_client.return_value.get_document_info.side_effect = (
+            requests.exceptions.HTTPError(response=response)
+        )
+        monkeypatch.setattr("grist.utils.GristClient", grist_client)
+
+        response = client.post(
+            "/api/test-connection",
+            json={
+                "type": "grist",
+                "base_url": "https://grist.example.com/api",
+                "api_key": "sa-key",
+                "doc_id": "docA",
+            },
+        )
+
+        assert response.status_code == 200
+        data = json.loads(response.data)
+        assert data["success"] is False
+        assert "expiré" in data["message"]
 
     @pytest.mark.parametrize("body", [{}, {"type": "autre"}])
     @patch.object(ConfigManager, "load_config_by_id")
@@ -729,6 +781,151 @@ class TestEndpoints:
         mock_start.assert_not_called()
 
 
+class TestApiConfigResolveGristKey:
+    """POST /api/config : une clé d'utilisateur est remplacée par la clé d'un
+    compte de service ; les erreurs de résolution remontent en 400 explicites."""
+
+    def _payload(self, **overrides):
+        payload = {
+            "ds_api_token": "token123",
+            "demarche_number": "12345",
+            "grist_base_url": "https://grist.test.com/api",
+            "grist_api_key": "user-key",
+        }
+        payload.update(overrides)
+        return payload
+
+    @patch.object(ConfigManager, "save_config")
+    def test_user_key_replaced_by_service_account_key(self, mock_save, client):
+        """La clé stockée est celle du compte de service créé."""
+        mock_save.return_value = 42
+        with patch(
+            "app.resolve_grist_api_key",
+            return_value=ResolvedGristKey("sa-key", "user@example.com", True),
+        ) as mock_resolve:
+            response = client.post("/api/config", json=self._payload())
+
+        assert response.status_code == 200
+        mock_resolve.assert_called_once_with(
+            "https://grist.test.com/api", "user-key", "docA"
+        )
+        assert mock_save.call_args[0][0]["grist_api_key"] == "sa-key"
+        # L'email du propriétaire de la clé d'origine est conservé
+        assert mock_save.call_args.kwargs["grist_user_email"] == "user@example.com"
+        data = json.loads(response.data)
+        assert data["service_account_created"] is True
+
+    @patch.object(ConfigManager, "save_config")
+    def test_service_accounts_not_enabled_returns_400(self, mock_save, client):
+        """Comptes de service non activés -> 400 explicite, rien n'est sauvegardé."""
+        with patch(
+            "app.resolve_grist_api_key",
+            side_effect=ServiceAccountsNotEnabledError(
+                "Les comptes de service ne sont pas activés sur cette instance "
+                "Grist : activez GRIST_ENABLE_SERVICE_ACCOUNTS côté serveur."
+            ),
+        ):
+            response = client.post("/api/config", json=self._payload())
+
+        assert response.status_code == 400
+        data = json.loads(response.data)
+        assert data["success"] is False
+        assert "GRIST_ENABLE_SERVICE_ACCOUNTS" in data["message"]
+        mock_save.assert_not_called()
+
+    @patch.object(ConfigManager, "save_config")
+    def test_insufficient_access_returns_400(self, mock_save, client):
+        """Clé utilisateur non propriétaire du document -> 400 explicite."""
+        with patch(
+            "app.resolve_grist_api_key",
+            side_effect=GristKeyInsufficientAccessError("editors"),
+        ):
+            response = client.post("/api/config", json=self._payload())
+
+        assert response.status_code == 400
+        data = json.loads(response.data)
+        assert data["success"] is False
+        assert "propriétaire" in data["message"]
+        mock_save.assert_not_called()
+
+    @patch.object(ConfigManager, "save_config")
+    def test_update_without_key_does_not_resolve(self, mock_save, client):
+        """Update sans clé fournie -> pas de résolution, la clé en base est gardée."""
+        mock_save.return_value = 7
+        with patch("app.resolve_grist_api_key") as mock_resolve:
+            response = client.post(
+                "/api/config", json=self._payload(otp_config_id=7, grist_api_key="")
+            )
+
+        assert response.status_code == 200
+        mock_resolve.assert_not_called()
+        assert mock_save.call_args[0][0]["grist_api_key"] == ""
+        assert mock_save.call_args.kwargs["grist_user_email"] is None
+        data = json.loads(response.data)
+        assert data["service_account_created"] is False
+
+
+class TestApiConfigMigrateStoredKey:
+    """GET /api/config : les clés d'utilisateur stockées migrent vers un compte de service."""
+
+    def _config(self, otp_config_id, grist_api_key):
+        return {
+            "otp_config_id": otp_config_id,
+            "ds_api_token": "token",
+            "demarche_number": "123",
+            "grist_base_url": "https://grist.example.com/api",
+            "grist_api_key": grist_api_key,
+            "grist_doc_id": "docA",
+            "grist_user_id": "userA",
+        }
+
+    def test_user_key_migrated_once_and_shared(self, client, monkeypatch):
+        """Une seule résolution par clé d'origine, propagée à toutes les configs."""
+        configs = [
+            self._config(1, "user-key"),
+            self._config(2, "user-key"),
+            self._config(3, "sa-key"),
+        ]
+        monkeypatch.setattr(
+            ConfigManager,
+            "load_config",
+            lambda self, grist_user_id, grist_doc_id: [dict(c) for c in configs],
+        )
+
+        def fake_resolve(base_url, api_key, doc_id):
+            if api_key == "sa-key":
+                return ResolvedGristKey(api_key, "sa@serviceaccounts.invalid", False)
+            return ResolvedGristKey("new-sa-key", "user@example.com", True)
+
+        resolve = MagicMock(side_effect=fake_resolve)
+        monkeypatch.setattr("configuration.config_manager.resolve_grist_api_key", resolve)
+        replace = MagicMock()
+        monkeypatch.setattr("app.config_manager.replace_grist_api_key", replace)
+
+        response = client.get("/api/config")
+
+        assert response.status_code == 200
+        assert resolve.call_count == 2  # une fois par clé distincte
+        assert replace.call_args_list == [call(1, "new-sa-key"), call(2, "new-sa-key")]
+        data = json.loads(response.data)
+        for config in data["configs"]:
+            assert "grist_api_key" not in config  # toujours masquée
+
+    def test_migration_error_keeps_loading(self, client, monkeypatch):
+        """Si la migration échoue, le GET répond quand même 200, clé non remplacée."""
+        monkeypatch.setattr(
+            "configuration.config_manager.resolve_grist_api_key",
+            MagicMock(side_effect=ServiceAccountsNotEnabledError("instance sans SA")),
+        )
+        replace = MagicMock()
+        monkeypatch.setattr("app.config_manager.replace_grist_api_key", replace)
+
+        response = client.get("/api/config")
+
+        assert response.status_code == 200
+        replace.assert_not_called()
+
+
 class TestErrorHandling:
     """Tests d'intégration pour la gestion d'erreurs"""
 
@@ -803,7 +1000,7 @@ class TestErrorHandling:
         assert data["success"] is False
         assert data["message"] == "Configuration non trouvée (id=999)"
 
-    @patch("app.require_owner_access")
+    @patch("grist.service_account.require_owner_access")
     def test_api_test_connection_grist_network_error(self, mock_access, client, caplog):
         """Erreur réseau Grist → Grist indisponible, cause journalisée en ERROR"""
         unavailable = GristUnavailableError()
@@ -837,7 +1034,7 @@ class TestErrorHandling:
             for record in caplog.records
         )
 
-    @patch("app.require_owner_access")
+    @patch("grist.service_account.require_owner_access")
     def test_api_test_connection_grist_invalid_key(self, mock_access, client):
         """Clé API sans accès au document → 200 success:false"""
         mock_access.side_effect = GristKeyNoAccessError()
@@ -861,7 +1058,7 @@ class TestErrorHandling:
         assert data["message"] == "Clé API sans accès au document Grist"
 
     @patch.object(ConfigManager, "load_config_by_id")
-    @patch("app.require_owner_access")
+    @patch("grist.service_account.require_owner_access")
     def test_api_test_connection_grist_with_otp_config_id(
         self, mock_test, mock_load, client
     ):
@@ -918,7 +1115,7 @@ class TestErrorHandling:
         assert "grist.hors-liste.example" in data["message"]
 
     @patch.object(ConfigManager, "load_config_by_id")
-    @patch("app.require_owner_access")
+    @patch("grist.service_account.require_owner_access")
     def test_api_test_connection_grist_with_both_key_and_otp_id(
         self, mock_test, mock_load, client
     ):
@@ -1727,8 +1924,10 @@ class TestWidgetAuth:
         return requests.exceptions.HTTPError(response=response)
 
     def test_key_without_document_access_returns_403(self, client, monkeypatch):
-        """La clé qui ne voit pas le document (404) est refusée."""
+        """La clé qui ne voit pas le document (404) est refusée avant la route."""
         self._stub_document_access(monkeypatch, error=self._http_error(404))
+        save_config = MagicMock(return_value=True)
+        monkeypatch.setattr("app.config_manager.save_config", save_config)
         response = client.post(
             "/api/config",
             json={
@@ -1739,6 +1938,7 @@ class TestWidgetAuth:
         assert response.status_code == 403
         data = json.loads(response.data)
         assert "sans accès au document" in data["message"]
+        save_config.assert_not_called()
 
     def test_key_document_lookup_unavailable_returns_502(self, client, monkeypatch):
         """Grist injoignable pendant la vérification de la clé : 502."""
@@ -1757,6 +1957,8 @@ class TestWidgetAuth:
     def test_viewer_key_returns_403(self, client, monkeypatch):
         """Un accès lecture seule ne suffit pas pour synchroniser."""
         self._stub_document_access(monkeypatch, document_info={"access": "viewers"})
+        save_config = MagicMock(return_value=True)
+        monkeypatch.setattr("app.config_manager.save_config", save_config)
         response = client.post(
             "/api/config",
             json={
@@ -1767,10 +1969,13 @@ class TestWidgetAuth:
         assert response.status_code == 403
         data = json.loads(response.data)
         assert "propriétaire" in data["message"]
+        save_config.assert_not_called()
 
     def test_editor_key_returns_403(self, client, monkeypatch):
         """Un accès éditeur ne suffit pas : seule la sauvegarde d'une clé propriétaire est acceptée."""
         self._stub_document_access(monkeypatch, document_info={"access": "editors"})
+        save_config = MagicMock(return_value=True)
+        monkeypatch.setattr("app.config_manager.save_config", save_config)
         response = client.post(
             "/api/config",
             json={
@@ -1781,6 +1986,7 @@ class TestWidgetAuth:
         assert response.status_code == 403
         data = json.loads(response.data)
         assert "propriétaire" in data["message"]
+        save_config.assert_not_called()
 
     def test_missing_access_key_returns_403(self, client, monkeypatch):
         """Réponse de Grist sans niveau d'accès : la clé n'est pas propriétaire."""
@@ -1807,7 +2013,9 @@ class TestWidgetAuth:
             "id": "service-account-42"
         }
         monkeypatch.setattr("grist.utils.GristClient", grist_client)
-        monkeypatch.setattr("app.config_manager.save_config", lambda config: True)
+        monkeypatch.setattr(
+            "app.config_manager.save_config", lambda config, grist_user_email=None: True
+        )
         response = client.post(
             "/api/config",
             json={"otp_config_id": 1, "grist_api_key": "sa-key"},
@@ -1818,7 +2026,7 @@ class TestWidgetAuth:
         saved = {}
         monkeypatch.setattr(
             "app.config_manager.save_config",
-            lambda config: saved.update(config) or True,
+            lambda config, grist_user_email=None: saved.update(config) or True,
         )
         mock_db = MagicMock()
         mock_db.query.return_value.filter_by.return_value.first.return_value = MagicMock(
