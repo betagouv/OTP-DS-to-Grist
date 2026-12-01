@@ -1924,8 +1924,10 @@ class TestWidgetAuth:
         return requests.exceptions.HTTPError(response=response)
 
     def test_key_without_document_access_returns_403(self, client, monkeypatch):
-        """La clé qui ne voit pas le document (404) est refusée."""
+        """La clé qui ne voit pas le document (404) est refusée avant la route."""
         self._stub_document_access(monkeypatch, error=self._http_error(404))
+        save_config = MagicMock(return_value=True)
+        monkeypatch.setattr("app.config_manager.save_config", save_config)
         response = client.post(
             "/api/config",
             json={
@@ -1936,6 +1938,7 @@ class TestWidgetAuth:
         assert response.status_code == 403
         data = json.loads(response.data)
         assert "sans accès au document" in data["message"]
+        save_config.assert_not_called()
 
     def test_key_document_lookup_unavailable_returns_502(self, client, monkeypatch):
         """Grist injoignable pendant la vérification de la clé : 502."""
@@ -1954,6 +1957,8 @@ class TestWidgetAuth:
     def test_viewer_key_returns_403(self, client, monkeypatch):
         """Un accès lecture seule ne suffit pas pour synchroniser."""
         self._stub_document_access(monkeypatch, document_info={"access": "viewers"})
+        save_config = MagicMock(return_value=True)
+        monkeypatch.setattr("app.config_manager.save_config", save_config)
         response = client.post(
             "/api/config",
             json={
@@ -1964,10 +1969,13 @@ class TestWidgetAuth:
         assert response.status_code == 403
         data = json.loads(response.data)
         assert "propriétaire" in data["message"]
+        save_config.assert_not_called()
 
     def test_editor_key_returns_403(self, client, monkeypatch):
         """Un accès éditeur ne suffit pas : seule la sauvegarde d'une clé propriétaire est acceptée."""
         self._stub_document_access(monkeypatch, document_info={"access": "editors"})
+        save_config = MagicMock(return_value=True)
+        monkeypatch.setattr("app.config_manager.save_config", save_config)
         response = client.post(
             "/api/config",
             json={
@@ -1978,6 +1986,7 @@ class TestWidgetAuth:
         assert response.status_code == 403
         data = json.loads(response.data)
         assert "propriétaire" in data["message"]
+        save_config.assert_not_called()
 
     def test_missing_access_key_returns_403(self, client, monkeypatch):
         """Réponse de Grist sans niveau d'accès : la clé n'est pas propriétaire."""
