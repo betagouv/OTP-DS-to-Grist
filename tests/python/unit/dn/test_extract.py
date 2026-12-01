@@ -5,6 +5,7 @@ import pytest
 from dn.extract import (
     build_label_fields,
     dossier_to_flat_data,
+    extract_avis_from_dossier,
     extract_champ_values,
     extract_demandeur_info,
     iter_pj_ocr_columns,
@@ -648,6 +649,13 @@ class TestExtractChampValuesSimpleTypes:
                 {"etablissement": {"siret": "12345678900011"}},
                 "12345678900011",
                 {"siret": "12345678900011"},
+            ),
+            # Entreprise nulle côté DN (API Entreprise indisponible, non diffusible)
+            (
+                "SiretChamp",
+                {"etablissement": {"siret": "12345678900011", "entreprise": None}},
+                "12345678900011",
+                {"siret": "12345678900011", "entreprise": None},
             ),
             # Lien vers un dossier
             (
@@ -1364,3 +1372,46 @@ class TestExtractDemandeurInfo:
     def test_without_demandeur(self, demandeur):
         """Sans demandeur, seules les informations communes sont renvoyées."""
         assert extract_demandeur_info(self._dossier(demandeur)) == self.COMMON_INFO
+
+
+class TestExtractAvisFromDossier:
+    """Avis experts d'un dossier, prêts pour la table avis."""
+
+    AVIS = {
+        "id": "avis_1",
+        "claimant": {"email": "instructeur@example.org"},
+        "expert": {"email": "expert@example.org"},
+        "dateQuestion": "2024-05-01T10:00:00+02:00",
+        "dateReponse": "2024-05-02T10:00:00+02:00",
+        "question": "Votre avis ?",
+        "reponse": "Favorable",
+    }
+
+    def test_nominal(self):
+        """Chaque avis donne un enregistrement rattaché au dossier."""
+        dossier = {"number": 1, "avis": [self.AVIS]}
+
+        assert extract_avis_from_dossier(dossier) == [
+            {
+                "dossier_number": 1,
+                "avis_id": "avis_1",
+                "instructeur_email": "instructeur@example.org",
+                "expert_email": "expert@example.org",
+                "date_question": "2024-05-01T10:00:00+02:00",
+                "date_reponse": "2024-05-02T10:00:00+02:00",
+                "question": "Votre avis ?",
+                "reponse": "Favorable",
+            }
+        ]
+
+    @pytest.mark.parametrize(
+        "profile, email_key",
+        [("claimant", "instructeur_email"), ("expert", "expert_email")],
+    )
+    def test_profile_null(self, profile, email_key):
+        """Un compte supprimé côté DN (profil null) donne un email vide."""
+        dossier = {"number": 1, "avis": [{**self.AVIS, profile: None}]}
+
+        [record] = extract_avis_from_dossier(dossier)
+
+        assert record[email_key] == ""

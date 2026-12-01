@@ -95,7 +95,8 @@ def extract_demandeur_data(dossier, demandeur_type):
 
     # PersonneMorale
 
-    entreprise = demandeur.get("entreprise", {})
+    # Entreprise nulle côté DN quand ses données n'ont pas pu être récupérées
+    entreprise = demandeur.get("entreprise") or {}
     association = demandeur.get("association")
     address = demandeur.get("address", {})
 

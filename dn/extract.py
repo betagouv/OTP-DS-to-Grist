@@ -459,8 +459,9 @@ def extract_avis_from_dossier(dossier_data: Dict[str, Any]) -> List[Dict[str, An
             {
                 "dossier_number": dossier_number,
                 "avis_id": avis.get("id", ""),
-                "instructeur_email": avis.get("claimant", {}).get("email", ""),
-                "expert_email": avis.get("expert", {}).get("email", ""),
+                # Profils nuls côté DN quand le compte a été supprimé
+                "instructeur_email": (avis.get("claimant") or {}).get("email", ""),
+                "expert_email": (avis.get("expert") or {}).get("email", ""),
                 "date_question": avis.get("dateQuestion", ""),
                 "date_reponse": avis.get("dateReponse", "")
                 if avis.get("reponse")
@@ -643,7 +644,8 @@ def _extract_siret(champ: dict[str, Any]) -> _Extracted | None:
         return None
 
     etablissement = champ.get("etablissement", {})
-    raison_sociale = etablissement.get("entreprise", {}).get("raisonSociale", "")
+    # Entreprise nulle côté DN quand ses données n'ont pas pu être récupérées
+    raison_sociale = (etablissement.get("entreprise") or {}).get("raisonSociale", "")
     siret = etablissement.get("siret", "")
     value = (
         f"{siret} - {raison_sociale}"

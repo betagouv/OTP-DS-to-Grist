@@ -238,7 +238,10 @@ def extract_field_value(
     elif typename == "SiretChamp" and champ.get("etablissement"):
         etablissement = champ.get("etablissement", {})
         siret = etablissement.get("siret", "")
-        raison_sociale = etablissement.get("entreprise", {}).get("raisonSociale", "")
+        # Entreprise nulle côté DN quand ses données n'ont pas pu être récupérées
+        raison_sociale = (etablissement.get("entreprise") or {}).get(
+            "raisonSociale", ""
+        )
         value = f"{siret} - {raison_sociale}" if siret and raison_sociale else siret or raison_sociale
         json_value = etablissement
 
