@@ -6,6 +6,7 @@ from grist.client import GristReadError
 
 from repetable_processor import (
     auto_fix_missing_columns_optimized,
+    extract_field_value,
     process_repetables_batch,
     get_existing_repetable_rows,
 )
@@ -803,3 +804,24 @@ class TestProcessRepetablesBatchPurge:
         cache = {"maquettes": {f"123:r{i}": i for i in range(5)}}
         self._run([self._dossier([])], cache)
         assert self._deleted("Demarche_123_maquettes") == [[0, 1], [2, 3], [4]]
+
+
+class TestExtractFieldValue:
+    """Valeur d'un champ de bloc répétable."""
+
+    def test_siret_nominal(self):
+        """Un SIRET affiche le numéro et la raison sociale."""
+        etablissement = {
+            "siret": "12345678900011",
+            "entreprise": {"raisonSociale": "ACME"},
+        }
+        field = {"__typename": "SiretChamp", "etablissement": etablissement}
+
+        assert extract_field_value(field) == ("12345678900011 - ACME", etablissement)
+
+    def test_siret_entreprise_null(self):
+        """Une entreprise nulle côté DN laisse le SIRET seul."""
+        etablissement = {"siret": "12345678900011", "entreprise": None}
+        field = {"__typename": "SiretChamp", "etablissement": etablissement}
+
+        assert extract_field_value(field) == ("12345678900011", etablissement)

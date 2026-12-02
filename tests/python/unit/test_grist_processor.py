@@ -6,6 +6,7 @@ from grist.client import GristReadError
 import grist_processor_working_all as gpa
 from grist_processor_working_all import (
     add_id_columns_based_on_annotations,
+    extract_demandeur_data,
     upsert_avis_records,
 )
 
@@ -279,3 +280,39 @@ class TestRunDemarcheLevelTasks:
             "Erreur synchronisation instructeurs: DN indisponible"
             in capsys.readouterr().out
         )
+
+
+class TestExtractDemandeurData:
+    """Données du demandeur personne morale pour la table demandeurs."""
+
+    def _dossier(self, entreprise):
+        return {
+            "number": 1,
+            "usager": {"email": "usager@example.org"},
+            "demandeur": {
+                "__typename": "PersonneMorale",
+                "siret": "12345678900011",
+                "entreprise": entreprise,
+                "address": {"cityName": "Toulouse"},
+            },
+        }
+
+    def test_personne_morale_nominal(self):
+        """Les informations de l'entreprise sont reprises."""
+        data = extract_demandeur_data(
+            self._dossier({"siren": "123456789", "raisonSociale": "ACME"}),
+            "PersonneMorale",
+        )
+
+        assert data["siren"] == "123456789"
+        assert data["raison_sociale"] == "ACME"
+
+    def test_personne_morale_entreprise_null(self):
+        """Une entreprise nulle côté DN laisse ses colonnes vides, sans erreur."""
+        data = extract_demandeur_data(self._dossier(None), "PersonneMorale")
+
+        assert data["siret"] == "12345678900011"
+        assert data["siren"] is None
+        assert data["raison_sociale"] is None
+        assert data["capital_social"] is None
+        assert data["ville"] == "Toulouse"
