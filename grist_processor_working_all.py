@@ -58,13 +58,7 @@ def print_api_timings():
 
     total_duration = sum(t["duration"] for t in timings)
 
-    print("\n" + "=" * 50)
-    print("[API] Résumé des requêtes:")
-    print("-" * 50)
-
-    print("-" * 50)
-    print(f"[API] Total: {len(timings)} requêtes en {total_duration:.2f}s")
-    print("=" * 50 + "\n")
+    log_verbose(f"[API] Total: {len(timings)} requêtes en {total_duration:.2f}s")
 
 
 def extract_demandeur_data(dossier, demandeur_type):

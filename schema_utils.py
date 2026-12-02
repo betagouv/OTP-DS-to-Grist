@@ -110,7 +110,7 @@ def detect_demandeur_type(demarche_number: int) -> Optional[str]:
         result = response.json()
 
         if "errors" in result:
-            print(
+            log(
                 f"⚠️  Erreur lors de la détection du type de demandeur pour la démarche {demarche_number}"
             )
             return None
@@ -137,13 +137,13 @@ def detect_demandeur_type(demarche_number: int) -> Optional[str]:
                 return demandeur_type
 
         # Aucun dossier trouvé
-        print(
+        log(
             f"ℹ️  Aucun dossier trouvé pour la démarche {demarche_number}, type par défaut: PersonneMorale"
         )
         return "PersonneMorale"  # Par défaut si aucun dossier
 
     except Exception as e:
-        print(f"❌ Erreur lors de la détection du type: {e}")
+        log(f"❌ Erreur lors de la détection du type: {e}")
         return "PersonneMorale"  # Par défaut en cas d'erreur
 
 
@@ -239,7 +239,7 @@ def create_demandeurs_columns(demarche_number: int):
     """
     demandeur_type = detect_demandeur_type(demarche_number)
 
-    print(f"Type de demandeur détecté: {demandeur_type}")
+    log(f"Type de demandeur détecté: {demandeur_type}")
 
     if demandeur_type == "PersonnePhysique":
         return create_demandeurs_pp_columns(), demandeur_type

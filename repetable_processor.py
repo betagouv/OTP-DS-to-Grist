@@ -448,12 +448,12 @@ def extract_geo_data(geo_area: Dict[str, Any]) -> Dict[str, Any]:
             elif geo_type == "GeometryCollection":
                 # Non pris en charge pour l'instant
                 wkt = None
-                print(f"  Type de géométrie non pris en charge: {geo_type}")
+                log(f"  Type de géométrie non pris en charge: {geo_type}")
 
             geo_data["geo_wkt"] = wkt
 
         except Exception as e:
-            print(f"  Erreur lors de la création du WKT pour le type {geo_type}: {str(e)}")
+            log(f"  Erreur lors de la création du WKT pour le type {geo_type}: {str(e)}")
             geo_data["geo_wkt"] = None
 
     return geo_data
