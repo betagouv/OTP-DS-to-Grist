@@ -213,8 +213,6 @@ class TestApplyRecordsDiff:
             to_delete=[1, 2],
             to_update=[{"id": 3, "fields": {}}],
             to_create=[make_instructeur()],
-            log=MagicMock(),
-            log_error=MagicMock(),
         )
 
         assert count == 4
@@ -230,13 +228,14 @@ class TestApplyRecordsDiff:
             {"fields": make_instructeur()}
         ]
 
-    def test_apply_records_diff_logs_error_on_failure(self):
+    def test_apply_records_diff_logs_error_on_failure(self, monkeypatch):
         """Test qu'un échec Grist est logué et non compté"""
         client = create_mock_client()
         client.post_records.return_value = create_mock_response(
             status_code=400, text="Bad Request"
         )
         log_error = MagicMock()
+        monkeypatch.setattr("sync.tasks.instructeurs.log_error", log_error)
 
         count = _apply_records_diff(
             client,
@@ -244,8 +243,6 @@ class TestApplyRecordsDiff:
             to_delete=[],
             to_update=[],
             to_create=[make_instructeur()],
-            log=MagicMock(),
-            log_error=log_error,
         )
 
         assert count == 0
@@ -261,8 +258,6 @@ class TestApplyRecordsDiff:
             to_delete=[],
             to_update=[],
             to_create=[],
-            log=MagicMock(),
-            log_error=MagicMock(),
         )
 
         assert count == 0
@@ -280,7 +275,7 @@ class TestSyncInstructeurs:
         mock_extract.return_value = []
 
         result = sync_instructeurs(
-            create_mock_client(), "Table_1", 12345, MagicMock(), MagicMock()
+            create_mock_client(), "Table_1", 12345
         )
 
         assert result == {"total": 0, "created": 0, "updated": 0, "deleted": 0}
@@ -295,7 +290,7 @@ class TestSyncInstructeurs:
         client.post_records.return_value = create_mock_response()
 
         result = sync_instructeurs(
-            client, "Table_1", 12345, MagicMock(), MagicMock()
+            client, "Table_1", 12345
         )
 
         assert result["total"] == 1
@@ -312,7 +307,7 @@ class TestSyncInstructeurs:
         )
 
         result = sync_instructeurs(
-            client, "Table_1", 12345, MagicMock(), MagicMock()
+            client, "Table_1", 12345
         )
 
         assert result["created"] == 0
@@ -329,7 +324,7 @@ class TestSyncInstructeurs:
 
         with pytest.raises(RuntimeError):
             sync_instructeurs(
-                client, "Table_1", 12345, MagicMock(), MagicMock()
+                client, "Table_1", 12345
             )
 
     @patch("sync.tasks.instructeurs.get_demarche_instructeurs")
@@ -339,7 +334,7 @@ class TestSyncInstructeurs:
         client = MagicMock()
 
         with pytest.raises(RuntimeError, match="DN indisponible"):
-            sync_instructeurs(client, "Table_1", 12345, MagicMock(), MagicMock())
+            sync_instructeurs(client, "Table_1", 12345)
 
         client.get_records.assert_not_called()
         client.delete_records.assert_not_called()

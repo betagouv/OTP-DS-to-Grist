@@ -7,6 +7,7 @@ et raison_suppression dans Grist.
 """
 
 from dn.client import get_deleted_dossiers
+from utils.log import log, log_error
 
 COLUMN_ID = "dossiers_supprimes_DN"
 COLUMN_LABEL = "Dossiers supprimés DN"
@@ -14,9 +15,7 @@ DATE_COLUMN_ID = "date_suppression"
 REASON_COLUMN_ID = "raison_suppression"
 
 
-def check_deleted_dossiers(
-    client, table_id, demarche_number, log, log_error, deleted_since=None
-):
+def check_deleted_dossiers(client, table_id, demarche_number, deleted_since=None):
     """
     Récupère les dossiers supprimés directement depuis l'API DN (deletedDossiers)
     et met à jour les colonnes correspondantes dans Grist.
@@ -25,8 +24,6 @@ def check_deleted_dossiers(
         client:          Instance GristClient
         table_id:        ID de la table dossiers
         demarche_number: Numéro de la démarche
-        log:             Fonction de log du processeur principal
-        log_error:       Fonction de log d'erreur
         deleted_since:   ISO8601DateTime optionnel, pour limiter aux suppressions récentes
 
     Returns:
@@ -37,7 +34,7 @@ def check_deleted_dossiers(
         f"  deleted_since utilisé : {deleted_since or '(aucun — récupération complète)'}"
     )
 
-    if not _ensure_deletion_columns(client, table_id, log, log_error):
+    if not _ensure_deletion_columns(client, table_id):
         raise RuntimeError(
             f"Colonnes de suppression impossibles à créer dans la table {table_id}"
         )
@@ -54,7 +51,7 @@ def check_deleted_dossiers(
 
     grist_dict = client.get_existing_dossier_numbers(table_id)
     newly_marked = _mark_deleted_in_grist(
-        client, table_id, grist_dict, deleted_dossiers, log, log_error
+        client, table_id, grist_dict, deleted_dossiers
     )
 
     log("--- Fin vérification dossiers supprimés ---\n")
@@ -69,7 +66,7 @@ def check_deleted_dossiers(
 # --- Helpers privés (module) ---
 
 
-def _ensure_deletion_columns(client, table_id, log, log_error):
+def _ensure_deletion_columns(client, table_id):
     """Crée les colonnes de suppression (Bool/DateTime/Text) si elles n'existent pas."""
     existing = set(client.get_columns(table_id))
 
@@ -97,9 +94,7 @@ def _ensure_deletion_columns(client, table_id, log, log_error):
     return False
 
 
-def _mark_deleted_in_grist(
-    client, table_id, grist_dict, deleted_dossiers, log, log_error
-):
+def _mark_deleted_in_grist(client, table_id, grist_dict, deleted_dossiers):
     """PATCH en batch les records à marquer comme supprimés, avec date et raison."""
     records = []
     for d in deleted_dossiers:

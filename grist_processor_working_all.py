@@ -216,7 +216,7 @@ def run_demarche_level_tasks(
     if table_ids.get("instructeurs"):
         try:
             sync_instructeurs(
-                client, table_ids["instructeurs"], demarche_number, log, log_error
+                client, table_ids["instructeurs"], demarche_number
             )
         except Exception as e:
             report_error(f"Erreur synchronisation instructeurs: {e}")
@@ -231,8 +231,6 @@ def run_demarche_level_tasks(
             client=client,
             table_id=table_ids["dossiers"],
             demarche_number=demarche_number,
-            log=log,
-            log_error=log_error,
             deleted_since=deleted_since_cursor,
         )
         deleted_count = (deletion_result or {}).get("newly_marked", 0)
@@ -711,7 +709,7 @@ def process_demarche_for_grist_optimized(
             log(
                 f"Records préparés: {len(dossier_records)} dossiers, {len(champ_records)} champs, {len(annotation_records)} annotations"
             )
-            log(f"[TIMING] Préparation des records: {time.time() - start_prep:.1f}s")
+            log_verbose(f"[TIMING] Préparation des records: {time.time() - start_prep:.1f}s")
 
             # Créer les colonnes UNE SEULE FOIS après la préparation
             if table_ids.get("annotations"):
@@ -759,7 +757,7 @@ def process_demarche_for_grist_optimized(
                     champ_records,
                 )
 
-                log(f"[TIMING] Après upsert champs: {time.time() - page_start:.1f}s")
+                log_verbose(f"[TIMING] Après upsert champs: {time.time() - page_start:.1f}s")
                 log_progress.log("Mise à jour des enregistrements de champs")
 
             if annotation_records and table_ids.get("annotations"):
@@ -906,7 +904,7 @@ def process_demarche_for_grist_optimized(
                         ):
                             fail_dossier(number, f"Bloc '{normalized_block}' : {e}")
 
-            log(f"[TIMING] Après blocs répétables: {time.time() - page_start:.1f}s")
+            log_verbose(f"[TIMING] Après blocs répétables: {time.time() - page_start:.1f}s")
             log_progress.log("Traitement des champs répétables")
 
             # Traiter les avis de la page
@@ -928,7 +926,7 @@ def process_demarche_for_grist_optimized(
                 upsert_avis_records(client, table_ids["avis"], all_avis_records)
 
             if all_avis_records:
-                log(f"[TIMING] Après avis: {time.time() - page_start:.1f}s")
+                log_verbose(f"[TIMING] Après avis: {time.time() - page_start:.1f}s")
                 log_progress.log("Traitement de la table Avis")
 
             # Libérer la mémoire de la page avant la page suivante
@@ -938,7 +936,7 @@ def process_demarche_for_grist_optimized(
                 del all_repetable_rows
             if "rows_by_block" in locals():
                 del rows_by_block
-            log(f"[TIMING] Page {page_number} traitée en {time.time() - page_start:.1f}s")
+            log_verbose(f"[TIMING] Page {page_number} traitée en {time.time() - page_start:.1f}s")
             gc.collect()
 
         # Calculer les statistiques finales
