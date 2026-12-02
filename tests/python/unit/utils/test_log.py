@@ -44,6 +44,26 @@ class TestLoggingFunctions:
         captured = capsys.readouterr()
         assert captured.out.strip() == "ERREUR: Error message"
 
+    def test_log_error_sur_stdout_jamais_stderr(self, capsys):
+        """log_error alimente le canal parsé ligne à ligne (stdout) ;
+        stderr reste vide, réservé aux tracebacks du sous-processus."""
+        log_error("Error message")
+        captured = capsys.readouterr()
+        assert captured.out.strip() == "ERREUR: Error message"
+        assert captured.err == ""
+
+    def test_log_niveau_0_toujours_affiche(self, capsys):
+        """Le niveau 0 est toujours affiché, quel que soit LOG_LEVEL :
+        c'est le canal du protocole SYNC_LOG_VALUES / SYNC_ERRORS."""
+        original_level = utils.log.LOG_LEVEL
+        utils.log.LOG_LEVEL = 0
+        try:
+            log("Message protocole", 0)
+            captured = capsys.readouterr()
+            assert captured.out.strip() == "Message protocole"
+        finally:
+            utils.log.LOG_LEVEL = original_level
+
 
 class TestFormatNumbers:
     """Tests unitaires pour format_numbers"""
