@@ -11,7 +11,6 @@ from typing import Any
 from zoneinfo import ZoneInfo
 from dotenv import load_dotenv
 
-import repetable_processor as rp
 from grist.client import (
     GristClient,
     GristReadError,
@@ -39,6 +38,10 @@ from sync.filters import (
     read_filters_from_env,
 )
 from sync.incremental import dates_from_env, next_dates_to_request
+from sync.repetable_processor import (
+    get_existing_repetable_rows,
+    process_repetables_batch,
+)
 from sync.tasks.deleted_dossiers import check_deleted_dossiers
 from sync.tasks.instructeurs import sync_instructeurs
 from utils.constants import EXIT_CODE_GRIST_READ_ERROR
@@ -585,7 +588,7 @@ def process_demarche_for_grist_optimized(
         cache_repetables = {}
         if column_types.get("has_repetable_blocks", False):
             for block_key, block_table_id in table_ids.get("repetable_blocks", {}).items():
-                cache_repetables[block_key] = rp.get_existing_repetable_rows(
+                cache_repetables[block_key] = get_existing_repetable_rows(
                     client, block_table_id
                 )
         log(f"Cache global préchargé en {time.time() - start_cache:.1f}s")
@@ -848,10 +851,10 @@ def process_demarche_for_grist_optimized(
                     try:
                         if normalized_block not in cache_repetables:
                             cache_repetables[normalized_block] = (
-                                rp.get_existing_repetable_rows(client, block_table_id)
+                                get_existing_repetable_rows(client, block_table_id)
                             )
 
-                        success_count, error_count = rp.process_repetables_batch(
+                        success_count, error_count = process_repetables_batch(
                             client,
                             list(page_dossiers.values()),
                             {normalized_block: block_table_id},
