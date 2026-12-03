@@ -38,13 +38,14 @@ def _serve() -> None:
     import logging
 
     from app import app, socketio
+    from utils.log import log
 
     # Désactiver les logs de werkzeug pour les requêtes statiques
     logging.getLogger("werkzeug").setLevel(logging.ERROR)
 
-    print("🦄 One Trick Pony DS to Grist - Version Flask")
-    print(f"🌐 Application disponible sur: http://localhost:{PORT}")
-    print("🔌 WebSocket activé pour les mises à jour en temps réel")
+    log("🦄 One Trick Pony DS to Grist - Version Flask")
+    log(f"🌐 Application disponible sur: http://localhost:{PORT}")
+    log("🔌 WebSocket activé pour les mises à jour en temps réel")
 
     # use_reloader=False : le reloader appartient au processus parent, et
     # flask-socketio ne doit pas re-patcher un runtime déjà patché.

@@ -17,8 +17,6 @@ class TestEnsureDeletionColumns:
 
     def setup_method(self):
         self.client = MagicMock()
-        self.log = MagicMock()
-        self.log_error = MagicMock()
 
     def _mock_post(self, status=200):
         response = MagicMock()
@@ -33,9 +31,7 @@ class TestEnsureDeletionColumns:
             DATE_COLUMN_ID: "DateTime",
             REASON_COLUMN_ID: "Text",
         }
-        result = _ensure_deletion_columns(
-            self.client, "dossiers", self.log, self.log_error
-        )
+        result = _ensure_deletion_columns(self.client, "dossiers")
         assert result is True
         self.client.add_columns.assert_not_called()
 
@@ -43,9 +39,7 @@ class TestEnsureDeletionColumns:
         """colonnes absentes -> POST des 3 colonnes avec label et type"""
         self.client.get_columns.return_value = {}
         self.client.add_columns.return_value = self._mock_post()
-        result = _ensure_deletion_columns(
-            self.client, "dossiers", self.log, self.log_error
-        )
+        result = _ensure_deletion_columns(self.client, "dossiers")
         assert result is True
         self.client.add_columns.assert_called_once()
         assert self.client.add_columns.call_args.args[0] == "dossiers"
@@ -65,9 +59,7 @@ class TestEnsureDeletionColumns:
         """GET en échec -> POST quand même des 3 colonnes"""
         self.client.get_columns.return_value = {}
         self.client.add_columns.return_value = self._mock_post()
-        result = _ensure_deletion_columns(
-            self.client, "dossiers", self.log, self.log_error
-        )
+        result = _ensure_deletion_columns(self.client, "dossiers")
         assert result is True
         assert len(self.client.add_columns.call_args.args[1]) == 3
 
@@ -75,9 +67,7 @@ class TestEnsureDeletionColumns:
         """POST en échec -> False"""
         self.client.get_columns.return_value = {}
         self.client.add_columns.return_value = self._mock_post(status=500)
-        result = _ensure_deletion_columns(
-            self.client, "dossiers", self.log, self.log_error
-        )
+        result = _ensure_deletion_columns(self.client, "dossiers")
         assert result is False
 
 
@@ -86,8 +76,6 @@ class TestMarkDeletedInGrist:
 
     def setup_method(self):
         self.client = MagicMock()
-        self.log = MagicMock()
-        self.log_error = MagicMock()
 
     def _mock_patch(self, status=200):
         response = MagicMock()
@@ -107,8 +95,6 @@ class TestMarkDeletedInGrist:
             "dossiers",
             grist_dict,
             deleted_dossiers,
-            self.log,
-            self.log_error,
         )
         assert result == 1
         assert self.client.patch_records.call_args.args[0] == "dossiers"
@@ -132,8 +118,6 @@ class TestMarkDeletedInGrist:
             "dossiers",
             grist_dict,
             deleted_dossiers,
-            self.log,
-            self.log_error,
         )
         assert result == 0
         self.client.patch_records.assert_not_called()
@@ -150,8 +134,6 @@ class TestMarkDeletedInGrist:
                 "dossiers",
                 grist_dict,
                 deleted_dossiers,
-                self.log,
-                self.log_error,
             )
 
 
@@ -166,5 +148,5 @@ class TestCheckDeletedDossiers:
             "sync.tasks.deleted_dossiers._ensure_deletion_columns", return_value=False
         ), patch("sync.tasks.deleted_dossiers.get_deleted_dossiers") as mock_dn:
             with pytest.raises(RuntimeError, match="Colonnes de suppression"):
-                check_deleted_dossiers(client, "dossiers", 123, MagicMock(), MagicMock())
+                check_deleted_dossiers(client, "dossiers", 123)
         mock_dn.assert_not_called()

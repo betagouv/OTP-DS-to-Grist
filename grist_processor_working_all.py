@@ -11,7 +11,6 @@ from typing import Any
 from zoneinfo import ZoneInfo
 from dotenv import load_dotenv
 
-import repetable_processor as rp
 from grist.client import (
     GristClient,
     GristReadError,
@@ -21,50 +20,42 @@ from grist.client import (
 from grist.column_cache import ColumnCache
 from grist.columns import hide_columns_with_id
 from grist.formatter import format_value
-from grist.utils import normalize_column_name
-from dn.client import (
-    PAGE_SIZE_DOSSIERS_MAX,
-    iter_filtered_dossier_pages,
-)
-from dn.extract import dossier_to_flat_data
-from utils.timing import get_timings
-from schema_utils import (
+from grist.tables import (
     create_columns_from_schema,
-    get_demarche_schema,
     create_avis_table,
     ensure_sync_table_structure,
 )
+from grist.utils import normalize_column_name
+from dn.client import (
+    PAGE_SIZE_DOSSIERS_MAX,
+    get_clean_demarche_schema,
+    iter_filtered_dossier_pages,
+)
+from dn.extract import dossier_to_flat_data
 from sync.filters import (
     build_server_filters,
     filter_dossiers,
     read_filters_from_env,
 )
 from sync.incremental import dates_from_env, next_dates_to_request
-from sync.sync_result_parser import (
-    emit_sync_errors,
-    send_sync_log_values,
-    timestamped_error,
+from sync.repetable_processor import (
+    get_existing_repetable_rows,
+    process_repetables_batch,
 )
 from sync.tasks.deleted_dossiers import check_deleted_dossiers
 from sync.tasks.instructeurs import sync_instructeurs
 from utils.constants import EXIT_CODE_GRIST_READ_ERROR
-from utils.log import format_numbers, log, log_verbose, log_error, log_progress
-
-
-def print_api_timings():
-    timings = get_timings()
-    if not timings:
-        return
-
-    total_duration = sum(t["duration"] for t in timings)
-
-    print("\n" + "=" * 50)
-    print("[API] Résumé des requêtes:")
-    print("-" * 50)
-
-    print("-" * 50)
-    print(f"[API] Total: {len(timings)} requêtes en {total_duration:.2f}s")
-    print("=" * 50 + "\n")
+from utils.formatter import format_numbers
+from utils.log import (
+    log_api_timings,
+    log_sync_error,
+    log,
+    log_verbose,
+    log_error,
+    log_progress,
+    log_next_sync_date,
+    timestamped_error,
+)
 
 
 def extract_demandeur_data(dossier, demandeur_type):
@@ -222,7 +213,7 @@ def run_demarche_level_tasks(
     if table_ids.get("instructeurs"):
         try:
             sync_instructeurs(
-                client, table_ids["instructeurs"], demarche_number, log, log_error
+                client, table_ids["instructeurs"], demarche_number
             )
         except Exception as e:
             report_error(f"Erreur synchronisation instructeurs: {e}")
@@ -237,8 +228,6 @@ def run_demarche_level_tasks(
             client=client,
             table_id=table_ids["dossiers"],
             demarche_number=demarche_number,
-            log=log,
-            log_error=log_error,
             deleted_since=deleted_since_cursor,
         )
         deleted_count = (deletion_result or {}).get("newly_marked", 0)
@@ -381,9 +370,7 @@ def process_demarche_for_grist_optimized(
             f"Récupération du schéma complet de la démarche {demarche_number}",
             reset=True,
         )
-        log(f"Récupération du schéma complet de la démarche {demarche_number}...")
-        demarche_schema = get_demarche_schema(demarche_number)
-        log(f"Schéma récupéré avec succès pour la démarche: {demarche_schema['title']}")
+        demarche_schema = get_clean_demarche_schema(demarche_number)
 
         # Générer les définitions de colonnes à partir du schéma complet
         column_types, problematic_descriptor_ids = create_columns_from_schema(
@@ -394,9 +381,6 @@ def process_demarche_for_grist_optimized(
         has_repetable_blocks = column_types.get("has_repetable_blocks", False)
         has_carto_fields = column_types.get("has_carto_fields", False)
 
-        log(
-            f"Identificateurs de {len(problematic_descriptor_ids)} descripteurs problématiques à filtrer"
-        )
         log("Types de colonnes détectés à partir du schéma:")
         log(f"  - Colonnes dossiers: {len(column_types['dossier'])}")
         log(f"  - Colonnes champs: {len(column_types['champs'])}")
@@ -415,7 +399,6 @@ def process_demarche_for_grist_optimized(
 
         # Créer ou mettre à jour les tables en préservant les données existantes :
         # un échec fait échouer la synchro
-        log("Mise à jour des tables Grist en préservant les données existantes...")
         table_ids = ensure_sync_table_structure(client, demarche_number, column_types)
 
         # Dates à demander à DN, décidées par le processus parent : aucune en
@@ -478,7 +461,6 @@ def process_demarche_for_grist_optimized(
                 if "dossier_number" not in dossier_record:
                     dossier_record["dossier_number"] = dossier_num
 
-                # ✅ Nouveau AJOUTER CES 4 LIGNES
                 # Extraire les instructeurs qui suivent ce dossier
                 instructeurs = dossier_data.get("instructeurs", [])
                 emails_instructeurs = [
@@ -606,7 +588,7 @@ def process_demarche_for_grist_optimized(
         cache_repetables = {}
         if column_types.get("has_repetable_blocks", False):
             for block_key, block_table_id in table_ids.get("repetable_blocks", {}).items():
-                cache_repetables[block_key] = rp.get_existing_repetable_rows(
+                cache_repetables[block_key] = get_existing_repetable_rows(
                     client, block_table_id
                 )
         log(f"Cache global préchargé en {time.time() - start_cache:.1f}s")
@@ -717,7 +699,7 @@ def process_demarche_for_grist_optimized(
             log(
                 f"Records préparés: {len(dossier_records)} dossiers, {len(champ_records)} champs, {len(annotation_records)} annotations"
             )
-            log(f"[TIMING] Préparation des records: {time.time() - start_prep:.1f}s")
+            log_verbose(f"[TIMING] Préparation des records: {time.time() - start_prep:.1f}s")
 
             # Créer les colonnes UNE SEULE FOIS après la préparation
             if table_ids.get("annotations"):
@@ -765,7 +747,7 @@ def process_demarche_for_grist_optimized(
                     champ_records,
                 )
 
-                log(f"[TIMING] Après upsert champs: {time.time() - page_start:.1f}s")
+                log_verbose(f"[TIMING] Après upsert champs: {time.time() - page_start:.1f}s")
                 log_progress.log("Mise à jour des enregistrements de champs")
 
             if annotation_records and table_ids.get("annotations"):
@@ -869,10 +851,10 @@ def process_demarche_for_grist_optimized(
                     try:
                         if normalized_block not in cache_repetables:
                             cache_repetables[normalized_block] = (
-                                rp.get_existing_repetable_rows(client, block_table_id)
+                                get_existing_repetable_rows(client, block_table_id)
                             )
 
-                        success_count, error_count = rp.process_repetables_batch(
+                        success_count, error_count = process_repetables_batch(
                             client,
                             list(page_dossiers.values()),
                             {normalized_block: block_table_id},
@@ -912,7 +894,7 @@ def process_demarche_for_grist_optimized(
                         ):
                             fail_dossier(number, f"Bloc '{normalized_block}' : {e}")
 
-            log(f"[TIMING] Après blocs répétables: {time.time() - page_start:.1f}s")
+            log_verbose(f"[TIMING] Après blocs répétables: {time.time() - page_start:.1f}s")
             log_progress.log("Traitement des champs répétables")
 
             # Traiter les avis de la page
@@ -934,7 +916,7 @@ def process_demarche_for_grist_optimized(
                 upsert_avis_records(client, table_ids["avis"], all_avis_records)
 
             if all_avis_records:
-                log(f"[TIMING] Après avis: {time.time() - page_start:.1f}s")
+                log_verbose(f"[TIMING] Après avis: {time.time() - page_start:.1f}s")
                 log_progress.log("Traitement de la table Avis")
 
             # Libérer la mémoire de la page avant la page suivante
@@ -944,7 +926,7 @@ def process_demarche_for_grist_optimized(
                 del all_repetable_rows
             if "rows_by_block" in locals():
                 del rows_by_block
-            log(f"[TIMING] Page {page_number} traitée en {time.time() - page_start:.1f}s")
+            log_verbose(f"[TIMING] Page {page_number} traitée en {time.time() - page_start:.1f}s")
             gc.collect()
 
         # Calculer les statistiques finales
@@ -963,7 +945,9 @@ def process_demarche_for_grist_optimized(
             f"Dossiers reçus de l'API: {received_count} sur {page_number} page(s), "
             f"{selected_count} retenu(s) après filtrage"
         )
-        log(f"Dossiers traités avec succès: {total_success}")
+        log(
+            f"Dossiers traités avec succès: {total_success}/{total_success + total_errors}"
+        )
         if total_errors > 0:
             log(f"Dossiers en échec: {total_errors}")
 
@@ -1021,7 +1005,11 @@ def process_demarche_for_grist_optimized(
             dossiers_complete=not (pagination_error or failed_dossiers),
             deletions_checked=deletions_checked,
         )
-        send_sync_log_values(round(elapsed_time, 1), next_dates)
+        log_next_sync_date(
+            round(elapsed_time, 1),
+            next_dates.modified_dossiers_since,
+            next_dates.deleted_dossiers_since,
+        )
 
         # Arrivée ici, la synchro a abouti : les dossiers en échec sont repris
         # au prochain run grâce au repère conservé
@@ -1038,7 +1026,8 @@ def process_demarche_for_grist_optimized(
         traceback.print_exc()
         return False
     finally:
-        emit_sync_errors(failed_dossiers, general_errors)
+        if failed_dossiers or general_errors:
+            log_sync_error(failed_dossiers, general_errors)
 
 
 def main():
@@ -1104,16 +1093,15 @@ def main():
             f"{e}. Synchronisation interrompue pour ne pas créer de doublons ; "
             "elle reprendra au prochain lancement."
         )
-        print_api_timings()
         return EXIT_CODE_GRIST_READ_ERROR
+    finally:
+        log_api_timings()
 
     if success:
         log(f"Traitement de la démarche {demarche_number} terminé avec succès")
-        print_api_timings()
         return 0
     else:
         log_error(f"Échec du traitement de la démarche {demarche_number}")
-        print_api_timings()
         return 1
 
 

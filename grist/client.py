@@ -603,7 +603,7 @@ class GristClient:
             update_response = self.patch_records(table_id, normalized_updates)
 
             if update_response.status_code in [200, 201]:
-                log(
+                log_verbose(
                     f"Mise à jour par lot: {len(normalized_updates)} enregistrements mis à jour avec succès"
                 )
                 total_success += len(normalized_updates)

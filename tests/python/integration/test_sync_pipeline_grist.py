@@ -15,9 +15,9 @@ la vraie pagination DS est donc traversée. Ce faux serveur sert un dossier
 "résumé" ou "détaillé" selon la query reçue, si bien qu'une requête qui
 abandonnerait les détails se verrait dans l'état final Grist.
 
-Sont mockés, pour isoler le périmètre : `get_demarche_schema` (schéma DS),
+Sont mockés, pour isoler le périmètre : `get_clean_demarche_schema` (schéma DS),
 `sync_instructeurs`, `check_deleted_dossiers`,
-`detect_demandeur_type` et `hide_columns_with_id` (dernière tâche de niveau
+`get_demandeur_type` et `hide_columns_with_id` (dernière tâche de niveau
 démarche, dont on vérifie seulement qu'elle est exécutée).
 
 Aucun service externe (DN, Grist, DB) n'est requis.
@@ -36,7 +36,7 @@ import requests
 
 import dn.client as dn_client_module
 import grist_processor_working_all as gpa
-import schema_utils
+from grist import tables
 from grist.client import GristClient, GristReadError
 from grist.columns import VIEW_FIELDS_TABLE, hide_columns_with_id
 from grist.pages import (
@@ -50,7 +50,7 @@ from grist.pages import (
 )
 from sync.filters import build_filters_cache_key
 from sync.incremental import SinceDates, dates_to_env
-from sync.sync_result_parser import SYNC_ERRORS_PREFIX
+from utils.log import SYNC_ERRORS_PREFIX
 
 BASE_URL = "https://grist.test"
 DOC_ID = "doc123"
@@ -830,7 +830,7 @@ def run_pipeline(
         stack.enter_context(
             patch.object(
                 gpa,
-                "get_demarche_schema",
+                "get_clean_demarche_schema",
                 return_value=schema or make_schema(),
                 side_effect=schema_error,
             )
@@ -851,7 +851,7 @@ def run_pipeline(
             )
         )
         stack.enter_context(
-            patch.object(schema_utils, "detect_demandeur_type", return_value=None)
+            patch.object(tables, "get_demandeur_type", return_value=None)
         )
         stack.enter_context(patch.object(gpa, "sync_instructeurs"))
         stack.enter_context(
@@ -864,7 +864,7 @@ def run_pipeline(
         )
         hiding = stack.enter_context(patch.object(gpa, "hide_columns_with_id"))
         emit = stack.enter_context(
-            patch.object(gpa, "send_sync_log_values", wraps=gpa.send_sync_log_values)
+            patch.object(gpa, "log_next_sync_date", wraps=gpa.log_next_sync_date)
         )
 
         result = gpa.process_demarche_for_grist_optimized(
@@ -873,7 +873,13 @@ def run_pipeline(
             **pipeline_kwargs,
         )
 
-    next_dates = emit.call_args.args[1] if emit.called else None
+    if emit.called:
+        _, modified_since, deleted_since = emit.call_args.args
+        next_dates = SinceDates(
+            modified_dossiers_since=modified_since, deleted_dossiers_since=deleted_since
+        )
+    else:
+        next_dates = None
     mocks = SimpleNamespace(hiding=hiding, next_dates=next_dates)
     return result, mocks
 

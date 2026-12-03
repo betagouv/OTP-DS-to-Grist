@@ -1,71 +1,12 @@
+"""Parse la sortie du sous-processus de synchro (stdout et stderr) : statistiques,
+erreurs et lignes techniques du contrat de ligne (préfixes définis dans utils/log.py)."""
+
 import json
+import re
+import subprocess
 from datetime import datetime, timezone
 
-from sync.incremental import SinceDates
-from utils.log import MAX_SYNC_ERRORS, log
-
-SYNC_LOG_VALUES_PREFIX = "SYNC_LOG_VALUES: "
-SYNC_ERRORS_PREFIX = "SYNC_ERRORS: "
-
-
-def send_sync_log_values(duration_seconds: float, next_dates: SinceDates) -> None:
-    """Transmet au processus parent, sur la sortie standard, les valeurs de fin de
-    sync qu'il enregistre dans sync_logs : durée, et dates depuis lesquelles
-    la synchronisation suivante demandera à DN les dossiers modifiés et
-    supprimés.
-
-    Ces valeurs alimentent sync_logs ; la ligne technique n'est pas destinée
-    à l'utilisateur.
-    """
-    log(
-        SYNC_LOG_VALUES_PREFIX
-        + json.dumps(
-            {
-                "duration_seconds": duration_seconds,
-                "modified_dossiers_since": next_dates.modified_dossiers_since,
-                "deleted_dossiers_since": next_dates.deleted_dossiers_since,
-            },
-            sort_keys=True,
-        ),
-        0,
-    )
-
-
-def timestamped_error(message: str) -> dict[str, str]:
-    """Erreur horodatée à l'instant présent (UTC, à la milliseconde)."""
-    now = datetime.now(timezone.utc)
-    timestamp = now.isoformat(timespec="milliseconds").replace("+00:00", "Z")
-    return {"timestamp": timestamp, "message": message}
-
-
-def emit_sync_errors(
-    dossier_errors: dict[str, dict[str, str]], general_errors: list[dict[str, str]]
-) -> None:
-    """Émet les erreurs de fin de sync, s'il y en a : première erreur de chaque
-    dossier en échec (au plus MAX_SYNC_ERRORS, dans l'ordre des échecs, avec
-    leur nombre total) et erreurs générales, sans lien avec un dossier.
-
-    Ligne technique, non destinée à l'utilisateur.
-    """
-    if not dossier_errors and not general_errors:
-        return
-
-    first_dossier_errors = list(dossier_errors.items())[:MAX_SYNC_ERRORS]
-    log(
-        SYNC_ERRORS_PREFIX
-        + json.dumps(
-            {
-                "dossiers": [
-                    {"dossier": number, **error}
-                    for number, error in first_dossier_errors
-                ],
-                "dossiers_total": len(dossier_errors),
-                "general": general_errors,
-            },
-            ensure_ascii=False,
-        ),
-        0,
-    )
+from utils.log import SYNC_ERRORS_PREFIX, SYNC_LOG_VALUES_PREFIX, timestamped_error
 
 
 def read_sync_errors(output_lines: list[str]) -> dict:
@@ -87,6 +28,63 @@ def read_sync_errors(output_lines: list[str]) -> dict:
             continue
         errors.update(emitted)
     return errors
+
+
+def extract_errors(e: Exception, output_lines: list[str]) -> list[str]:
+    """Extrait les messages d'erreur depuis stderr et stdout.
+
+    Les artefacts de traceback Python du stderr (en-tête, frames indentées)
+    sont filtrés : seul le message d'erreur final reste affichable, le détail
+    complet étant conservé dans les logs.
+    """
+    error_parts = []
+
+    # CalledProcessError contient le stderr du subprocess
+    if isinstance(e, subprocess.CalledProcessError) and e.stderr:
+        error_parts.extend(extract_stderr_errors(e.stderr))
+
+    # log_error() écrit dans stdout avec le préfixe "ERREUR: "
+    error_parts.extend(
+        message
+        for line in output_lines
+        if (message := error_message(line)) is not None
+    )
+
+    return error_parts
+
+
+def error_message(line: str) -> str | None:
+    """Message porté par une ligne `ERREUR: …` de la sortie du script (préfixe
+    retiré, casse ignorée) ; None pour toute autre ligne."""
+    if not re.search(r"ERREUR:", line, re.IGNORECASE):
+        return None
+
+    return re.sub(r"^ERREUR:\s*", "", line, flags=re.IGNORECASE)
+
+
+def extract_stderr_errors(stderr: str) -> list[str]:
+    """Lignes affichables du stderr du script : lignes vides et artefacts de
+    traceback Python écartés, seul le message d'exception final reste."""
+    return [
+        line.strip()
+        for line in stderr.strip().split("\n")
+        if line.strip() and not _is_traceback_artifact(line)
+    ]
+
+
+# --- Helpers privés ---
+
+
+def _is_traceback_artifact(line: str) -> bool:
+    """Une ligne brute de stderr appartenant à un bloc de traceback Python.
+
+    L'en-tête et les frames sont indentés ; le message d'exception final d'un
+    traceback ne l'est pas : il reste donc affichable.
+    """
+    if line.startswith("Traceback (most recent call last):"):
+        return True
+
+    return line.startswith((" ", "\t", 'File "'))
 
 
 def _parse_success_count(line: str) -> tuple[int | None, int | None]:
