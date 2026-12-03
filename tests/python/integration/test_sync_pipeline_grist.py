@@ -50,7 +50,7 @@ from grist.pages import (
 )
 from sync.filters import build_filters_cache_key
 from sync.incremental import SinceDates, dates_to_env
-from sync.sync_result_parser import SYNC_ERRORS_PREFIX
+from utils.log import SYNC_ERRORS_PREFIX
 
 BASE_URL = "https://grist.test"
 DOC_ID = "doc123"
@@ -864,7 +864,7 @@ def run_pipeline(
         )
         hiding = stack.enter_context(patch.object(gpa, "hide_columns_with_id"))
         emit = stack.enter_context(
-            patch.object(gpa, "send_sync_log_values", wraps=gpa.send_sync_log_values)
+            patch.object(gpa, "log_next_sync_date", wraps=gpa.log_next_sync_date)
         )
 
         result = gpa.process_demarche_for_grist_optimized(
@@ -873,7 +873,13 @@ def run_pipeline(
             **pipeline_kwargs,
         )
 
-    next_dates = emit.call_args.args[1] if emit.called else None
+    if emit.called:
+        _, modified_since, deleted_since = emit.call_args.args
+        next_dates = SinceDates(
+            modified_dossiers_since=modified_since, deleted_dossiers_since=deleted_since
+        )
+    else:
+        next_dates = None
     mocks = SimpleNamespace(hiding=hiding, next_dates=next_dates)
     return result, mocks
 

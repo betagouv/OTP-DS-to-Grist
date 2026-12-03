@@ -6,13 +6,14 @@ import sys
 import traceback
 from typing import Callable, Any
 from datetime import datetime, timezone
-from sync.sync_result_parser import (
-    SYNC_ERRORS_PREFIX,
-    SYNC_LOG_VALUES_PREFIX,
+from sync.output_parser import (
+    error_message,
+    extract_errors,
     parse_output,
     read_sync_errors,
-    timestamped_error,
+    extract_stderr_errors,
 )
+from utils.log import SYNC_ERRORS_PREFIX, SYNC_LOG_VALUES_PREFIX, timestamped_error
 from sync.environment_config import build_environment
 from sync.filters import build_filters_cache_key
 from sync.incremental import (
@@ -20,11 +21,6 @@ from sync.incremental import (
     dates_to_request,
     last_sync_with_dates,
     needs_full_sync,
-)
-from sync.error_parser import (
-    error_message,
-    extract_error_parts,
-    stderr_error_messages,
 )
 from sync.sequencer import STATUS_PENDING, STATUS_RUNNING, SyncSequencer
 
@@ -43,7 +39,7 @@ from utils.constants import (
     EXIT_CODE_EXTERNAL_API_ERROR,
     EXIT_CODE_GRIST_READ_ERROR,
 )
-from utils.log import log_sync_errors
+from utils.log import log_error_report
 
 # Nombre maximal de logs retenus par tâche en mémoire serveur
 MAX_LOGS_PER_TASK = 2000
@@ -327,7 +323,7 @@ class SyncManager:
             stderr_output = process.stderr.read()
             unemitted_errors.extend(
                 _timestamped_error(message)
-                for message in stderr_error_messages(stderr_output)
+                for message in extract_stderr_errors(stderr_output)
             )
             errors.extend(unemitted_errors)
 
@@ -368,7 +364,7 @@ class SyncManager:
             return result
 
         except Exception as e:
-            error_parts = extract_error_parts(e, output_lines)
+            error_parts = extract_errors(e, output_lines)
             if error_parts:
                 summary = _truncate("; ".join(error_parts))
                 error_msg = f"Erreur lors de la synchronisation: {summary}"
@@ -394,7 +390,7 @@ class SyncManager:
             failed = not result.get("success")
             if failed:
                 mode = "auto" if auto else "manuelle"
-                log_sync_errors(
+                log_error_report(
                     f"Synchro {mode} en échec pour config "
                     f"{config.get('otp_config_id')} "
                     f"(démarche {config.get('demarche_number')}) : "

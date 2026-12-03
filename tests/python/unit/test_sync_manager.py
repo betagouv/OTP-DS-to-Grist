@@ -29,7 +29,7 @@ from grist.utils import (
     GristUnavailableError,
 )
 from sync.filters import build_filters_cache_key
-from sync.sync_result_parser import SYNC_ERRORS_PREFIX
+from utils.log import SYNC_ERRORS_PREFIX
 from sync.sync_manager import (
     SyncManager,
     SyncSeriesAlreadyRunningError,
@@ -2220,7 +2220,7 @@ class TestSyncErrors:
 
     def _run(self, capsys, stdout, stderr="", returncode=0, auto=True):
         """Lance une synchro sur un sous-processus simulé ; renvoie les messages
-        d'erreur écrits dans les logs serveur (utils.log.log_sync_errors)."""
+        d'erreur écrits dans les logs serveur (utils.log.log_error_report)."""
         with patch(
             "subprocess.Popen",
             return_value=create_mock_process(stdout, stderr, returncode=returncode),

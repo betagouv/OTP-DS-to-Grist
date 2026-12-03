@@ -40,15 +40,19 @@ from sync.filters import (
     read_filters_from_env,
 )
 from sync.incremental import dates_from_env, next_dates_to_request
-from sync.sync_result_parser import (
-    emit_sync_errors,
-    send_sync_log_values,
-    timestamped_error,
-)
 from sync.tasks.deleted_dossiers import check_deleted_dossiers
 from sync.tasks.instructeurs import sync_instructeurs
 from utils.constants import EXIT_CODE_GRIST_READ_ERROR
-from utils.log import format_numbers, log, log_verbose, log_error, log_progress
+from utils.formatter import format_numbers
+from utils.log import (
+    log_sync_error,
+    log,
+    log_verbose,
+    log_error,
+    log_progress,
+    log_next_sync_date,
+    timestamped_error,
+)
 
 
 def print_api_timings():
@@ -1013,7 +1017,11 @@ def process_demarche_for_grist_optimized(
             dossiers_complete=not (pagination_error or failed_dossiers),
             deletions_checked=deletions_checked,
         )
-        send_sync_log_values(round(elapsed_time, 1), next_dates)
+        log_next_sync_date(
+            round(elapsed_time, 1),
+            next_dates.modified_dossiers_since,
+            next_dates.deleted_dossiers_since,
+        )
 
         # Arrivée ici, la synchro a abouti : les dossiers en échec sont repris
         # au prochain run grâce au repère conservé
@@ -1030,7 +1038,8 @@ def process_demarche_for_grist_optimized(
         traceback.print_exc()
         return False
     finally:
-        emit_sync_errors(failed_dossiers, general_errors)
+        if failed_dossiers or general_errors:
+            log_sync_error(failed_dossiers, general_errors)
 
 
 def main():
