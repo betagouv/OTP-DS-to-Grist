@@ -1,7 +1,7 @@
 from unittest.mock import MagicMock, patch
 
 from dn.extract import PJ_OCR_VALUE_KEYS
-from schema_utils import (
+from grist.tables import (
     PJ_OCR_GRIST_TYPES,
     create_columns_from_schema,
     ensure_sync_table_structure,
@@ -38,7 +38,7 @@ class TestEnsureSyncTableStructure:
         post_response.status_code = 200
         self.client.add_columns.return_value = post_response
         with patch(
-            "schema_utils.get_demandeur_type", return_value="PersonneMorale"
+            "grist.tables.get_demandeur_type", return_value="PersonneMorale"
         ) as mock_demandeur:
             result = ensure_sync_table_structure(
                 self.client, 123, self._column_types()
@@ -54,7 +54,7 @@ class TestEnsureSyncTableStructure:
     def test_get_error_no_post(self):
         """GET en échec -> aucun POST de colonnes"""
         self.client.get_columns.return_value = {}
-        with patch("schema_utils.get_demandeur_type", return_value="PersonneMorale"):
+        with patch("grist.tables.get_demandeur_type", return_value="PersonneMorale"):
             result = ensure_sync_table_structure(
                 self.client, 123, self._column_types()
             )

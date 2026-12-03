@@ -20,6 +20,11 @@ from grist.client import (
 from grist.column_cache import ColumnCache
 from grist.columns import hide_columns_with_id
 from grist.formatter import format_value
+from grist.tables import (
+    create_columns_from_schema,
+    create_avis_table,
+    ensure_sync_table_structure,
+)
 from grist.utils import normalize_column_name
 from dn.client import (
     PAGE_SIZE_DOSSIERS_MAX,
@@ -27,11 +32,6 @@ from dn.client import (
     iter_filtered_dossier_pages,
 )
 from dn.extract import dossier_to_flat_data
-from schema_utils import (
-    create_columns_from_schema,
-    create_avis_table,
-    ensure_sync_table_structure,
-)
 from sync.filters import (
     build_server_filters,
     filter_dossiers,

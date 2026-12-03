@@ -130,11 +130,7 @@ def should_skip_field(field, problematic_ids=None):
 
 
 def should_skip_field_unified(field, problematic_ids=None):
-    """
-    Version unifiée du filtrage qui respecte exactement la logique de schema_utils.
-    Cette fonction remplace should_skip_field pour garantir la cohérence.
-    """
-    # Filtrage par typename (même logique que schema_utils)
+    # Filtrage par typename (même logique que grist/tables.py)
     if field.get("__typename") in [
         "HeaderSectionChampDescriptor",
         "ExplicationChampDescriptor",
@@ -143,7 +139,7 @@ def should_skip_field_unified(field, problematic_ids=None):
     ]:
         return True
 
-    # Filtrage par type (même logique que schema_utils)
+    # Filtrage par type (même logique que grist/tables.py)
     if field.get("type") in [
         "header_section",
         "explication",
@@ -151,7 +147,7 @@ def should_skip_field_unified(field, problematic_ids=None):
     ]:
         return True
 
-    # Filtrage par ID problématique (transmission depuis schema_utils)
+    # Filtrage par ID problématique (transmission depuis grist/tables.py)
     if problematic_ids and field.get("champDescriptorId") in problematic_ids:
         return True
 

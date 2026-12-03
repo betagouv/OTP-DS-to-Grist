@@ -114,8 +114,7 @@ def iter_pj_ocr_columns(
 
     DN libelle les sous-colonnes "<libellé du champ> – <sous-libellé>"
     (ex. "RIB – Nom de la Banque"). Le libellé complet repart du libellé du
-    champ, pour que son nom normalisé corresponde à la colonne créée par
-    schema_utils.
+    champ, pour que son nom normalisé corresponde à la colonne créée.
     """
     for col in champ.get("columns") or []:
         value_key = PJ_OCR_VALUE_KEYS.get(col.get("__typename"))
@@ -133,8 +132,6 @@ def pj_ocr_sub_label(column_label: str | None) -> str:
     """
     Sous-libellé d'une sous-colonne OCR : DN libelle les sous-colonnes
     "<libellé du champ> – <sous-libellé>" (ex. "RIB – Nom de la Banque").
-    Partagé avec schema_utils pour que l'extraction et le schéma produisent
-    le même id de colonne.
     """
     return (column_label or "").rsplit(" – ", 1)[-1]
 
@@ -804,7 +801,6 @@ def _extract_commune(champ: dict[str, Any]) -> _Extracted | None:
     if departement:
         json_value["departement"] = departement
 
-    # Sous-colonnes, dans l'ordre des colonnes déclarées par schema_utils
     sub_columns = _text_sub_columns(
         champ,
         (

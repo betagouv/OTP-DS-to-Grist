@@ -12,8 +12,8 @@ from dn.extract import (
     get_no_data_descriptor_ids,
     iter_pj_ocr_columns,
 )
+from grist.tables import create_columns_from_schema
 from grist.utils import normalize_column_name
-from schema_utils import create_columns_from_schema
 
 
 def make_champ(label, typename, descriptor_id, value=None, checked=None, selected=None):

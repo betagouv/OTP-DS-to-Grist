@@ -1,15 +1,11 @@
 """
-Module d'utilitaires pour récupérer et traiter le schéma complet d'une démarche
-à partir de l'API Démarches Simplifiées, pour la création correcte de tables Grist.
-
-VERSION AMÉLIORÉE - Compatible avec le code existant
-Ajoute des fonctions optimisées tout en gardant les fonctions existantes
-CORRECTION : Gestion des doublons de noms de colonnes
-NOUVEAU : Tables séparées par bloc répétable
-CORRECTION : Format "fields" pour les colonnes dynamiques
+Structure des tables Grist d'une démarche synchronisée : définitions de
+colonnes à partir du schéma DN nettoyé, puis création et complétion des
+tables (dossiers, champs, annotations, blocs répétables, demandeurs,
+instructeurs, avis).
 """
 
-from typing import Any, Dict, List
+from typing import Any
 
 from dn.client import get_demandeur_type
 from dn.extract import get_no_data_descriptor_ids, pj_ocr_sub_label
@@ -18,8 +14,7 @@ from grist.utils import normalize_column_name
 from utils.log import log, log_error
 
 # Type de colonne Grist pour chaque type de sous-colonne OCR DN. Mêmes types
-# que ceux dont dn.extract sait lire la valeur (PJ_OCR_VALUE_KEYS, vérifié
-# par les tests).
+# que ceux lus à l'extraction des valeurs (vérifié par les tests).
 PJ_OCR_GRIST_TYPES = {
     "TextColumn": "Text",
     "EnumColumn": "Text",
@@ -196,12 +191,11 @@ def create_columns_from_schema(demarche_schema, demarche_number=None):
     FONCTION EXISTANTE - GARDÉE POUR COMPATIBILITÉ
 
     Args:
-        demarche_schema: Schéma de la démarche récupéré via dn.client.get_clean_demarche_schema
+        demarche_schema: Schéma nettoyé de la démarche (champs sans données retirés)
 
     Returns:
         tuple: (dict définitions des colonnes, set IDs sans données)
     """
-    from utils.log import log
 
     #  NOUVEAU : Logging optionnel
     if demarche_number:
@@ -224,7 +218,7 @@ def create_columns_from_schema(demarche_schema, demarche_number=None):
         )
 
     # Fonction pour déterminer le type de colonne Grist
-    def determine_column_type(champ_type, typename=None):
+    def determine_column_type(champ_type):
         """Détermine le type de colonne Grist basé sur le type de champ DS"""
         type_mapping = {
             "text": "Text",
@@ -290,7 +284,7 @@ def create_columns_from_schema(demarche_schema, demarche_number=None):
 
     # Variables pour suivre la présence de blocs répétables et champs carto
     has_repetable_blocks = False
-    repetable_blocks = {}  # Dict au lieu d'une seule liste
+    repetable_blocks = {}
     has_carto_fields = False
     descriptor_to_column_id = {}  # {descriptor_id: colonne_id_suffixée stable}
     pj_ocr_columns = demarche_schema.get("pj_ocr_columns") or {}
@@ -376,7 +370,7 @@ def create_columns_from_schema(demarche_schema, demarche_number=None):
                     # Ajouter le champ normalisé à la table des blocs répétables
                     normalized_label = normalize_column_name(inner_label)
                     column_type = determine_column_type(
-                        inner_type, inner_descriptor.get("__typename")
+                        inner_type
                     )
 
                     #  GESTION DES DOUBLONS pour ce bloc (utiliser block_columns)
@@ -440,7 +434,7 @@ def create_columns_from_schema(demarche_schema, demarche_number=None):
             ]:
                 normalized_label = normalize_column_name(champ_label)
                 column_type = determine_column_type(
-                    champ_type, descriptor.get("__typename")
+                    champ_type
                 )
 
                 #  GESTION DES DOUBLONS
@@ -610,7 +604,7 @@ def create_columns_from_schema(demarche_schema, demarche_number=None):
                     # Ajouter le champ normalisé
                     normalized_label = normalize_column_name(inner_label)
                     column_type = determine_column_type(
-                        inner_type, inner_descriptor.get("__typename")
+                        inner_type
                     )
 
                     # Gestion des doublons
@@ -661,7 +655,7 @@ def create_columns_from_schema(demarche_schema, demarche_number=None):
                 display_label = champ_label
 
             column_type = determine_column_type(
-                champ_type, descriptor.get("__typename")
+                champ_type
             )
 
             #  GESTION DES DOUBLONS pour annotations
@@ -706,7 +700,7 @@ def ensure_sync_table_structure(
     schéma, sans toucher aux données. Renvoie l'id de chaque table.
 
     La table des annotations n'est créée que si la démarche en a, la table
-    des avis seulement au premier avis (`create_avis_table`).
+    des avis seulement au premier avis rencontré.
     """
     log(
         f"Mise à jour des tables Grist pour la démarche {demarche_number} d'après le schéma..."
@@ -813,10 +807,10 @@ def _pj_ocr_columns(
     Sous-colonnes OCR d'une pièce justificative : (id de colonne, type Grist,
     libellé affiché).
 
-    Les libellés et types viennent de DN (get_pj_ocr_columns). L'id est le nom
-    normalisé de "<libellé du champ> <sous-libellé>", comme dans
-    dn.extract.iter_pj_ocr_columns. Les types que l'extraction ne sait pas
-    lire sont ignorés.
+    Les libellés et types viennent des sous-colonnes OCR lues sur les
+    dossiers. L'id est le nom normalisé de "<libellé du champ>
+    <sous-libellé>". Les types que l'extraction ne sait pas lire sont
+    ignorés.
     """
     champ_label = descriptor.get("label") or ""
     dn_columns = pj_ocr_columns.get(descriptor.get("id"))

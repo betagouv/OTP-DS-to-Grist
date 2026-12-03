@@ -36,7 +36,7 @@ import requests
 
 import dn.client as dn_client_module
 import grist_processor_working_all as gpa
-import schema_utils
+from grist import tables
 from grist.client import GristClient, GristReadError
 from grist.columns import VIEW_FIELDS_TABLE, hide_columns_with_id
 from grist.pages import (
@@ -851,7 +851,7 @@ def run_pipeline(
             )
         )
         stack.enter_context(
-            patch.object(schema_utils, "get_demandeur_type", return_value=None)
+            patch.object(tables, "get_demandeur_type", return_value=None)
         )
         stack.enter_context(patch.object(gpa, "sync_instructeurs"))
         stack.enter_context(
