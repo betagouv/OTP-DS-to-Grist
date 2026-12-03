@@ -45,7 +45,7 @@ def check_deleted_dossiers(client, table_id, demarche_number, deleted_since=None
     log(f"  Dossiers supprimés côté DN : {len(deleted_dossiers)}")
 
     if not deleted_dossiers:
-        log("  ✅ Aucun dossier supprimé détecté.")
+        log("  Aucun dossier supprimé détecté.")
         log("--- Fin vérification dossiers supprimés ---\n")
         return {"ds_deleted_total": 0, "newly_marked": 0}
 

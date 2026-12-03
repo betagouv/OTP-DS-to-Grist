@@ -429,11 +429,9 @@ def dossier_to_flat_data(
         annotation_values.extend(extracted)
 
     # Extraction des blocs répétables
-    # ✅ FIX : Passer problematic_ids à extract_repetable_blocks
     repetable_rows = extract_repetable_blocks(
         dossier_data, problematic_ids=problematic_ids
     )
-    # ✅ NOUVELLE LIGNE
     demandeur_info = extract_demandeur_info(dossier_data)
 
     return {

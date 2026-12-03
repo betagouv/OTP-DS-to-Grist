@@ -505,7 +505,6 @@ def create_columns_from_schema(demarche_schema, demarche_number=None):
                     normalized_label = f"{base_label}_{counter}"
                     counter += 1
 
-                # ✅ FORMAT AVEC FIELDS
                 champ_columns.append(
                     {
                         "id": normalized_label,
@@ -630,7 +629,6 @@ def create_columns_from_schema(demarche_schema, demarche_number=None):
                     normalized_label = f"{base_label}_{counter}"
                     counter += 1
 
-                # ✅ FORMAT AVEC FIELDS
                 descriptor_to_column_id[descriptor.get("id")] = normalized_label
                 champ_columns.append(
                     {
@@ -659,7 +657,6 @@ def create_columns_from_schema(demarche_schema, demarche_number=None):
                         commune_col_id = f"{base_col}_{counter}"
                         counter += 1
 
-                    # ✅ FORMAT AVEC FIELDS
                     champ_columns.append(
                         {
                             "id": commune_col_id,
@@ -684,7 +681,6 @@ def create_columns_from_schema(demarche_schema, demarche_number=None):
                         pays_col_id = f"{base_col}_{counter}"
                         counter += 1
 
-                    # ✅ FORMAT AVEC FIELDS
                     champ_columns.append(
                         {
                             "id": pays_col_id,
@@ -709,7 +705,6 @@ def create_columns_from_schema(demarche_schema, demarche_number=None):
                         region_col_id = f"{base_col}_{counter}"
                         counter += 1
 
-                    # ✅ FORMAT AVEC FIELDS
                     champ_columns.append(
                         {
                             "id": region_col_id,
@@ -734,7 +729,6 @@ def create_columns_from_schema(demarche_schema, demarche_number=None):
                         dept_col_id = f"{base_col}_{counter}"
                         counter += 1
 
-                    # ✅ FORMAT AVEC FIELDS
                     champ_columns.append(
                         {
                             "id": dept_col_id,
@@ -762,7 +756,6 @@ def create_columns_from_schema(demarche_schema, demarche_number=None):
             champ_type = descriptor.get("type")
             champ_label = descriptor.get("label")
 
-            # ✅ NOUVEAU : Traitement des blocs répétables dans les annotations
             if (
                 descriptor.get("__typename") == "RepetitionChampDescriptor"
                 and "champDescriptors" in descriptor
@@ -857,7 +850,6 @@ def create_columns_from_schema(demarche_schema, demarche_number=None):
                 annotation_label = f"{base_label}_{counter}"
                 counter += 1
 
-            # ✅ FORMAT AVEC FIELDS
             descriptor_to_column_id[descriptor.get("id")] = annotation_label
             annotation_columns.append(
                 {

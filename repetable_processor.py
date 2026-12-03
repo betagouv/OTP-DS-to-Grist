@@ -564,7 +564,6 @@ def process_repetables_batch(
 ):
     """
     Traite les blocs répétables par lot pour plusieurs dossiers.
-    ✅ VERSION ADAPTÉE : Supporte les tables séparées par bloc
 
     Args:
         client: Instance de GristClient
@@ -636,12 +635,11 @@ def process_repetables_batch(
                     log_verbose(f"Bloc '{block_label}' ignoré (pas de table)")
                     continue
 
-                # ✅ MODIFIÉ : Utiliser le dictionnaire pré-chargé
                 if normalized_block not in rows_by_block:
                     rows_by_block[normalized_block] = {
                         "to_update": [],
                         "to_create": [],
-                        "existing_rows": existing_rows_by_block.get(normalized_block, {})  # ✅ Utiliser le cache
+                        "existing_rows": existing_rows_by_block.get(normalized_block, {})
                     }
 
                 # Obtenir les types de colonnes pour ce bloc

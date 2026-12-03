@@ -251,7 +251,6 @@ class SyncManager:
             dates = dates_to_request(previous, full_sync)
             env_copy = {**env_copy, **dates_to_env(dates)}
 
-            # ✅ Afficher les filtres effectivement utilisés (après définition)
             if log_callback:
                 log_callback("=== CONFIGURATION DES FILTRES ===")
 

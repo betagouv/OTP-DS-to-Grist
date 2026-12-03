@@ -373,7 +373,6 @@ def process_demarche_for_grist_optimized(
             f"Récupération du schéma complet de la démarche {demarche_number}",
             reset=True,
         )
-        log(f"Récupération du schéma complet de la démarche {demarche_number}...")
         demarche_schema = get_demarche_schema(demarche_number)
         log(f"Schéma récupéré avec succès pour la démarche: {demarche_schema['title']}")
 
@@ -470,7 +469,6 @@ def process_demarche_for_grist_optimized(
                 if "dossier_number" not in dossier_record:
                     dossier_record["dossier_number"] = dossier_num
 
-                # ✅ Nouveau AJOUTER CES 4 LIGNES
                 # Extraire les instructeurs qui suivent ce dossier
                 instructeurs = dossier_data.get("instructeurs", [])
                 emails_instructeurs = [
@@ -955,7 +953,9 @@ def process_demarche_for_grist_optimized(
             f"Dossiers reçus de l'API: {received_count} sur {page_number} page(s), "
             f"{selected_count} retenu(s) après filtrage"
         )
-        log(f"Dossiers traités avec succès: {total_success}")
+        log(
+            f"Dossiers traités avec succès: {total_success}/{total_success + total_errors}"
+        )
         if total_errors > 0:
             log(f"Dossiers en échec: {total_errors}")
 
