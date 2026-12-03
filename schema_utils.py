@@ -239,10 +239,9 @@ def create_demandeurs_columns(demarche_number: int):
     """
     demandeur_type = detect_demandeur_type(demarche_number)
 
-    log(f"Type de demandeur détecté: {demandeur_type}")
-
     if demandeur_type == "PersonnePhysique":
         return create_demandeurs_pp_columns(), demandeur_type
+
     # PersonneMorale ou None (défaut)
     return create_demandeurs_pm_columns(), demandeur_type
 

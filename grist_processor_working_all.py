@@ -378,7 +378,6 @@ def process_demarche_for_grist_optimized(
             reset=True,
         )
         demarche_schema = get_demarche_schema(demarche_number)
-        log(f"Schéma récupéré avec succès pour la démarche: {demarche_schema['title']}")
 
         # Générer les définitions de colonnes à partir du schéma complet
         column_types, problematic_descriptor_ids = create_columns_from_schema(
@@ -389,9 +388,6 @@ def process_demarche_for_grist_optimized(
         has_repetable_blocks = column_types.get("has_repetable_blocks", False)
         has_carto_fields = column_types.get("has_carto_fields", False)
 
-        log(
-            f"Identificateurs de {len(problematic_descriptor_ids)} descripteurs problématiques à filtrer"
-        )
         log("Types de colonnes détectés à partir du schéma:")
         log(f"  - Colonnes dossiers: {len(column_types['dossier'])}")
         log(f"  - Colonnes champs: {len(column_types['champs'])}")
@@ -410,7 +406,6 @@ def process_demarche_for_grist_optimized(
 
         # Créer ou mettre à jour les tables en préservant les données existantes :
         # un échec fait échouer la synchro
-        log("Mise à jour des tables Grist en préservant les données existantes...")
         table_ids = ensure_sync_table_structure(client, demarche_number, column_types)
 
         # Dates à demander à DN, décidées par le processus parent : aucune en
