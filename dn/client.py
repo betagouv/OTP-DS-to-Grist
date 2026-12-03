@@ -5,6 +5,8 @@ from typing import Any, Dict, List
 import requests
 from dotenv import load_dotenv
 
+from dn.constants import DISPLAY_CHAMP_TYPES
+from dn.extract import get_clean_schema, get_no_data_descriptor_ids
 from utils.constants import DEMARCHES_API_URL
 from utils.log import log, log_error
 from utils.rate_limited_session import RateLimitedSession, build_rate_limited_session
@@ -494,10 +496,6 @@ DEMARCHES_FALLBACK_429_DELAY = int(os.getenv("DEMARCHES_FALLBACK_429_DELAY", "60
 DEMARCHES_MAX_RANDOM_DELAY_SECONDS = int(
     os.getenv("DEMARCHES_MAX_RANDOM_DELAY_SECONDS", "5")
 )
-
-# Champs d'affichage uniquement : sans valeur métier, ils ne doivent pas
-# produire de colonnes dans Grist
-DISPLAY_CHAMP_TYPES = ("HeaderSectionChamp", "ExplicationChamp")
 
 
 class DemarcheAccessError(Exception):
@@ -1114,7 +1112,108 @@ def get_demarche_descriptors(demarche_number: int) -> dict[str, Any]:
     return demarche
 
 
+def get_clean_demarche_schema(demarche_number: int | str) -> dict[str, Any]:
+    """
+    Schéma d'une démarche, sans dépendre des dossiers existants : ses
+    descripteurs de champs et d'annotations, sans les champs qui ne portent
+    pas de données (titres de section, explications). Les ids de ces champs
+    retirés sont fournis dans `metadata["no_data_ids"]`.
+    """
+    demarche = get_demarche_descriptors(demarche_number)
+
+    # Les sous-colonnes OCR des PJ ne sont pas exposées par les descripteurs :
+    # elles sont lues sur des dossiers pour create_columns_from_schema
+    if _has_piece_justificative(demarche["activeRevision"]):
+        demarche["pj_ocr_columns"] = get_pj_ocr_columns(demarche_number)
+
+    # Ids relevés avant le nettoyage, qui retire ces champs du schéma
+    no_data_ids = get_no_data_descriptor_ids(demarche)
+    schema = get_clean_schema(demarche)
+    schema["metadata"] = {"no_data_ids": no_data_ids}
+
+    active_revision = schema["activeRevision"]
+    log(
+        f"Schéma récupéré (révision {active_revision.get('id')}) : "
+        f"{len(active_revision.get('champDescriptors', []))} champs, "
+        f"{len(active_revision.get('annotationDescriptors', []))} annotations, "
+        f"{len(no_data_ids)} champs sans données retirés"
+    )
+
+    return schema
+
+
+def get_demandeur_type(demarche_number: int) -> str | None:
+    """
+    Type de demandeur de la démarche (PersonnePhysique ou PersonneMorale), lu
+    sur son premier dossier.
+
+    Retourne "PersonneMorale" par défaut (aucun dossier, erreur réseau) et
+    None si l'API répond par des erreurs GraphQL.
+    """
+    query = """
+    query getFirstDossier($demarcheNumber: Int!) {
+        demarche(number: $demarcheNumber) {
+            id
+            dossiers(first: 1) {
+                nodes {
+                    id
+                    demandeur {
+                        __typename
+                    }
+                }
+            }
+        }
+    }
+    """
+    try:
+        result = _post_graphql(
+            query, {"demarcheNumber": int(demarche_number)}, timeout=30
+        )
+    except DnGraphQLError as e:
+        log(
+            f"⚠️  Erreur lors de la détection du type de demandeur pour la démarche "
+            f"{demarche_number}: {e}"
+        )
+        return None
+    except Exception as e:
+        log(f"❌ Erreur lors de la détection du type: {e}")
+        return "PersonneMorale"
+
+    dossiers = (
+        ((result.get("data") or {}).get("demarche") or {}).get("dossiers") or {}
+    ).get("nodes") or []
+
+    if dossiers:
+        demandeur_type = (dossiers[0].get("demandeur") or {}).get("__typename")
+        if demandeur_type == "PersonneMoraleIncomplete":
+            # PersonneMoraleIncomplete est traité comme PersonneMorale
+            return "PersonneMorale"
+        if demandeur_type in ["PersonnePhysique", "PersonneMorale"]:
+            return demandeur_type
+
+    # Aucun dossier trouvé
+    log(
+        f"ℹ️  Aucun dossier trouvé pour la démarche {demarche_number}, "
+        "type par défaut: PersonneMorale"
+    )
+    return "PersonneMorale"
+
+
 # --- Helpers privés (module) ---
+def _has_piece_justificative(active_revision: dict[str, Any]) -> bool:
+    """Indique si la révision contient au moins une pièce justificative, blocs inclus."""
+    descriptors = active_revision.get("champDescriptors") or []
+    inner_descriptors = [
+        inner
+        for descriptor in descriptors
+        for inner in descriptor.get("champDescriptors") or []
+    ]
+    return any(
+        descriptor.get("__typename") == "PieceJustificativeChampDescriptor"
+        for descriptor in descriptors + inner_descriptors
+    )
+
+
 def _post_graphql(
     query: str,
     variables: dict[str, Any],

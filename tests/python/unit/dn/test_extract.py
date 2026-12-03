@@ -8,6 +8,8 @@ from dn.extract import (
     extract_avis_from_dossier,
     extract_champ_values,
     extract_demandeur_info,
+    get_clean_schema,
+    get_no_data_descriptor_ids,
     iter_pj_ocr_columns,
 )
 from grist.utils import normalize_column_name
@@ -1415,3 +1417,111 @@ class TestExtractAvisFromDossier:
         [record] = extract_avis_from_dossier(dossier)
 
         assert record[email_key] == ""
+
+
+def _schema_avec_champs_sans_donnees():
+    return {
+        "activeRevision": {
+            "champDescriptors": [
+                {
+                    "id": "1",
+                    "__typename": "TextChampDescriptor",
+                    "type": "text",
+                    "label": "Text",
+                },
+                {
+                    "id": "2",
+                    "__typename": "HeaderSectionChampDescriptor",
+                    "type": "header_section",
+                    "label": "Header",
+                },
+                {
+                    "id": "3",
+                    "__typename": "ExplicationChampDescriptor",
+                    "type": "explication",
+                    "label": "Explication",
+                },
+                {
+                    "__typename": "RepetitionChampDescriptor",
+                    "champDescriptors": [
+                        {
+                            "id": "4",
+                            "__typename": "TextChampDescriptor",
+                            "type": "text",
+                            "label": "Inner Text",
+                        },
+                        {
+                            "id": "5",
+                            "__typename": "HeaderSectionChampDescriptor",
+                            "type": "header_section",
+                            "label": "Inner Header",
+                        },
+                    ],
+                },
+            ],
+            "annotationDescriptors": [
+                {
+                    "id": "6",
+                    "__typename": "TextChampDescriptor",
+                    "type": "text",
+                    "label": "Annotation",
+                },
+                {
+                    "id": "7",
+                    "__typename": "ExplicationChampDescriptor",
+                    "type": "explication",
+                    "label": "Annotation Expl",
+                },
+            ],
+        }
+    }
+
+
+class TestGetNoDataDescriptorIds:
+    """Ids des descripteurs sans données (titres de section, explications)"""
+
+    def test_ids_extraits(self):
+        """champs et annotations, blocs répétables inclus"""
+        assert get_no_data_descriptor_ids(_schema_avec_champs_sans_donnees()) == {
+            "2",
+            "3",
+            "5",
+            "7",
+        }
+
+    def test_schema_vide(self):
+        schema = {
+            "activeRevision": {"champDescriptors": [], "annotationDescriptors": []}
+        }
+        assert get_no_data_descriptor_ids(schema) == set()
+
+    def test_sans_revision_active(self):
+        assert get_no_data_descriptor_ids({}) == set()
+
+
+class TestGetCleanSchema:
+    """Schéma nettoyé des descripteurs sans données"""
+
+    def test_champs_sans_donnees_retires(self):
+        cleaned = get_clean_schema(_schema_avec_champs_sans_donnees())
+
+        champ_descriptors = cleaned["activeRevision"]["champDescriptors"]
+        assert len(champ_descriptors) == 2  # Text + Repetition nettoyé
+
+        # Le bloc répétable a un sous-champ nettoyé
+        repetition = next(
+            d
+            for d in champ_descriptors
+            if d.get("__typename") == "RepetitionChampDescriptor"
+        )
+        assert len(repetition["champDescriptors"]) == 1  # Seulement le Text
+
+        # Annotations nettoyées
+        annotation_descriptors = cleaned["activeRevision"]["annotationDescriptors"]
+        assert len(annotation_descriptors) == 1  # Seulement le Text
+
+    def test_schema_vide(self):
+        schema = {
+            "activeRevision": {"champDescriptors": [], "annotationDescriptors": []}
+        }
+        assert get_clean_schema(schema) == schema

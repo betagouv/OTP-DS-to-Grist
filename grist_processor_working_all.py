@@ -24,12 +24,12 @@ from grist.formatter import format_value
 from grist.utils import normalize_column_name
 from dn.client import (
     PAGE_SIZE_DOSSIERS_MAX,
+    get_clean_demarche_schema,
     iter_filtered_dossier_pages,
 )
 from dn.extract import dossier_to_flat_data
 from schema_utils import (
     create_columns_from_schema,
-    get_demarche_schema,
     create_avis_table,
     ensure_sync_table_structure,
 )
@@ -367,7 +367,7 @@ def process_demarche_for_grist_optimized(
             f"Récupération du schéma complet de la démarche {demarche_number}",
             reset=True,
         )
-        demarche_schema = get_demarche_schema(demarche_number)
+        demarche_schema = get_clean_demarche_schema(demarche_number)
 
         # Générer les définitions de colonnes à partir du schéma complet
         column_types, problematic_descriptor_ids = create_columns_from_schema(

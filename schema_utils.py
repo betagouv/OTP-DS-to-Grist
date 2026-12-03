@@ -9,21 +9,13 @@ NOUVEAU : Tables séparées par bloc répétable
 CORRECTION : Format "fields" pour les colonnes dynamiques
 """
 
-# Importer les configurations nécessaires
-import os
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
-import requests
-
-from dn.client import get_demarche_descriptors, get_pj_ocr_columns
-from dn.extract import pj_ocr_sub_label
+from dn.client import get_demandeur_type
+from dn.extract import get_no_data_descriptor_ids, pj_ocr_sub_label
 from grist.client import GristClient
 from grist.utils import normalize_column_name
-from utils.constants import DEMARCHES_API_URL
-from utils.log import log, log_error, log_verbose
-
-API_TOKEN = os.getenv("DEMARCHES_API_TOKEN")
-API_URL = DEMARCHES_API_URL
+from utils.log import log, log_error
 
 # Type de colonne Grist pour chaque type de sous-colonne OCR DN. Mêmes types
 # que ceux dont dn.extract sait lire la valeur (PJ_OCR_VALUE_KEYS, vérifié
@@ -53,99 +45,6 @@ CHAMPS_CREATION_COLUMNS = [
     {"id": "champ_id", "type": "Text"},
 ]
 ANNOTATIONS_CREATION_COLUMNS = [{"id": "dossier_number", "type": "Int"}]
-
-# ========================================
-# DÉTECTION DU TYPE DE DEMANDEUR
-# ========================================
-
-
-def detect_demandeur_type(demarche_number: int) -> Optional[str]:
-    """
-    Détecte le type de demandeur (PersonnePhysique ou PersonneMorale)
-    en analysant le premier dossier de la démarche.
-
-    Args:
-        demarche_number: Numéro de la démarche
-
-    Returns:
-        "PersonnePhysique" | "PersonneMorale" | None (si aucun dossier)
-    """
-    if not API_TOKEN:
-        raise ValueError("Le token d'API n'est pas configuré")
-
-    # Requête pour récupérer juste le premier dossier
-    query = """
-    query getFirstDossier($demarcheNumber: Int!) {
-        demarche(number: $demarcheNumber) {
-            id
-            dossiers(first: 1) {
-                nodes {
-                    id
-                    demandeur {
-                        __typename
-                    }
-                }
-            }
-        }
-    }
-    """
-
-    headers = {
-        "Authorization": f"Bearer {API_TOKEN}",
-        "Content-Type": "application/json",
-    }
-
-    try:
-        response = requests.post(
-            API_URL,
-            json={
-                "query": query,
-                "variables": {"demarcheNumber": int(demarche_number)},
-            },
-            headers=headers,
-            timeout=30,
-        )
-
-        response.raise_for_status()
-        result = response.json()
-
-        if "errors" in result:
-            log(
-                f"⚠️  Erreur lors de la détection du type de demandeur pour la démarche {demarche_number}"
-            )
-            return None
-
-        dossiers = (
-            result.get("data", {})
-            .get("demarche", {})
-            .get("dossiers", {})
-            .get("nodes", [])
-        )
-
-        if dossiers and len(dossiers) > 0:
-            demandeur = dossiers[0].get("demandeur", {})
-            demandeur_type = demandeur.get("__typename")
-
-            if demandeur_type in [
-                "PersonnePhysique",
-                "PersonneMorale",
-                "PersonneMoraleIncomplete",
-            ]:
-                # PersonneMoraleIncomplete est traité comme PersonneMorale
-                if demandeur_type == "PersonneMoraleIncomplete":
-                    return "PersonneMorale"
-                return demandeur_type
-
-        # Aucun dossier trouvé
-        log(
-            f"ℹ️  Aucun dossier trouvé pour la démarche {demarche_number}, type par défaut: PersonneMorale"
-        )
-        return "PersonneMorale"  # Par défaut si aucun dossier
-
-    except Exception as e:
-        log(f"❌ Erreur lors de la détection du type: {e}")
-        return "PersonneMorale"  # Par défaut en cas d'erreur
-
 
 # ========================================
 # CRÉATION DES COLONNES DEMANDEURS
@@ -237,7 +136,7 @@ def create_demandeurs_columns(demarche_number: int):
     Returns:
         tuple: (list colonnes, str type_detecte)
     """
-    demandeur_type = detect_demandeur_type(demarche_number)
+    demandeur_type = get_demandeur_type(demarche_number)
 
     if demandeur_type == "PersonnePhysique":
         return create_demandeurs_pp_columns(), demandeur_type
@@ -283,87 +182,10 @@ def create_avis_columns():
 # ========================================
 
 
-def get_demarche_schema(demarche_number: int | str) -> dict[str, Any]:
-    """
-    Schéma d'une démarche, sans dépendre des dossiers existants : ses
-    descripteurs de champs et d'annotations, sans les champs qui ne portent
-    pas de données (titres de section, explications). Les ids de ces champs
-    retirés sont fournis dans `metadata["problematic_ids"]`.
-    """
-    demarche = get_demarche_descriptors(demarche_number)
-
-    # Les sous-colonnes OCR des PJ ne sont pas exposées par les descripteurs :
-    # elles sont lues sur des dossiers pour create_columns_from_schema
-    if _has_piece_justificative(demarche["activeRevision"]):
-        demarche["pj_ocr_columns"] = get_pj_ocr_columns(demarche_number)
-
-    # Ids relevés avant le nettoyage, qui retire ces champs du schéma
-    problematic_ids = get_problematic_descriptor_ids_from_schema(demarche)
-    schema = auto_clean_schema_descriptors(demarche)
-    schema["metadata"] = {"problematic_ids": problematic_ids}
-
-    active_revision = schema["activeRevision"]
-    log(
-        f"Schéma récupéré (révision {active_revision.get('id')}) : "
-        f"{len(active_revision.get('champDescriptors', []))} champs, "
-        f"{len(active_revision.get('annotationDescriptors', []))} annotations, "
-        f"{len(problematic_ids)} champs sans données retirés"
-    )
-
-    return schema
-
-
-def get_problematic_descriptor_ids_from_schema(demarche_schema):
-    """
-    Extrait les IDs des descripteurs problématiques (HeaderSection, Explication)
-    directement depuis le schéma de la démarche.
-
-     CORRIGÉ : "piece_justificative" retiré de la liste
-
-    FONCTION EXISTANTE - GARDÉE POUR COMPATIBILITÉ
-
-    Args:
-        demarche_schema: Schéma de la démarche récupéré via get_demarche_schema
-
-    Returns:
-        set: Ensemble des IDs problématiques à filtrer
-    """
-    problematic_ids = set()
-
-    # Fonction récursive pour explorer les descripteurs
-    def explore_descriptors(descriptors):
-        for descriptor in descriptors:
-            #  CORRECTION : "piece_justificative" RETIRÉ
-            if descriptor.get("__typename") in [
-                "HeaderSectionChampDescriptor",
-                "ExplicationChampDescriptor",
-            ] or descriptor.get("type") in ["header_section", "explication"]:
-                problematic_ids.add(descriptor.get("id"))
-
-            # Explorer les descripteurs dans les blocs répétables
-            if (
-                descriptor.get("__typename") == "RepetitionChampDescriptor"
-                and "champDescriptors" in descriptor
-            ):
-                explore_descriptors(descriptor["champDescriptors"])
-
-    # Explorer les descripteurs de champs et d'annotations
-    if demarche_schema.get("activeRevision"):
-        if "champDescriptors" in demarche_schema["activeRevision"]:
-            explore_descriptors(demarche_schema["activeRevision"]["champDescriptors"])
-
-        if "annotationDescriptors" in demarche_schema["activeRevision"]:
-            explore_descriptors(
-                demarche_schema["activeRevision"]["annotationDescriptors"]
-            )
-
-    return problematic_ids
-
-
 def create_columns_from_schema(demarche_schema, demarche_number=None):
     """
     Crée les définitions de colonnes à partir du schéma de la démarche,
-    en filtrant les champs problématiques (HeaderSection, Explication)
+    en filtrant les champs sans données (HeaderSection, Explication)
 
      CORRIGÉ :
     - Les PieceJustificativeChamp sont traités AVANT le filtrage
@@ -374,10 +196,10 @@ def create_columns_from_schema(demarche_schema, demarche_number=None):
     FONCTION EXISTANTE - GARDÉE POUR COMPATIBILITÉ
 
     Args:
-        demarche_schema: Schéma de la démarche récupéré via get_demarche_schema
+        demarche_schema: Schéma de la démarche récupéré via dn.client.get_clean_demarche_schema
 
     Returns:
-        tuple: (dict définitions des colonnes, set IDs problématiques)
+        tuple: (dict définitions des colonnes, set IDs sans données)
     """
     from utils.log import log
 
@@ -388,17 +210,17 @@ def create_columns_from_schema(demarche_schema, demarche_number=None):
     #  RÉCUPÉRER LES IDs DEPUIS LES MÉTADONNÉES SI DISPONIBLES
     if (
         "metadata" in demarche_schema
-        and "problematic_ids" in demarche_schema["metadata"]
+        and "no_data_ids" in demarche_schema["metadata"]
     ):
-        problematic_ids = demarche_schema["metadata"]["problematic_ids"]
+        problematic_ids = demarche_schema["metadata"]["no_data_ids"]
         log(
-            f"Identificateurs de {len(problematic_ids)} descripteurs problématiques (depuis métadonnées)"
+            f"Identificateurs de {len(problematic_ids)} descripteurs sans données (depuis métadonnées)"
         )
     else:
         # Fallback : essayer de les extraire du schéma (déjà nettoyé = 0)
-        problematic_ids = get_problematic_descriptor_ids_from_schema(demarche_schema)
+        problematic_ids = get_no_data_descriptor_ids(demarche_schema)
         log(
-            f"Identificateurs de {len(problematic_ids)} descripteurs problématiques à filtrer"
+            f"Identificateurs de {len(problematic_ids)} descripteurs sans données à filtrer"
         )
 
     # Fonction pour déterminer le type de colonne Grist
@@ -981,78 +803,7 @@ def create_avis_table(client: GristClient, demarche_number: int | str) -> str:
     return result["tables"][0]["id"]
 
 
-def auto_clean_schema_descriptors(demarche: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    Nettoie automatiquement les descripteurs en filtrant les champs problématiques.
-    """
-
-    def filter_descriptors(descriptors: List[Dict], context: str = "") -> List[Dict]:
-        filtered = []
-        problematic_count = 0
-
-        for descriptor in descriptors:
-            typename = descriptor.get("__typename", "")
-            descriptor_type = descriptor.get("type", "")
-
-            # Filtrer les types problématiques (SANS piece_justificative)
-            if typename in [
-                "HeaderSectionChampDescriptor",
-                "ExplicationChampDescriptor",
-            ] or descriptor_type in ["header_section", "explication"]:
-                problematic_count += 1
-                continue
-
-            # Traitement spécial pour les blocs répétables
-            if (
-                typename == "RepetitionChampDescriptor"
-                and "champDescriptors" in descriptor
-            ):
-                filtered_sub_descriptors = filter_descriptors(
-                    descriptor["champDescriptors"], f"{context}_repetable"
-                )
-                descriptor["champDescriptors"] = filtered_sub_descriptors
-
-            filtered.append(descriptor)
-
-        if problematic_count > 0:
-            log_verbose(f"{problematic_count} champs sans données filtrés ({context})")
-
-        return filtered
-
-    # Nettoyer la démarche
-    cleaned_demarche = demarche.copy()
-    active_revision = cleaned_demarche["activeRevision"]
-
-    # Filtrer les descripteurs de champs
-    if "champDescriptors" in active_revision:
-        active_revision["champDescriptors"] = filter_descriptors(
-            active_revision["champDescriptors"], "champs"
-        )
-
-    # Filtrer les descripteurs d'annotations
-    if "annotationDescriptors" in active_revision:
-        active_revision["annotationDescriptors"] = filter_descriptors(
-            active_revision["annotationDescriptors"], "annotations"
-        )
-
-    return cleaned_demarche
-
-
 # --- Helpers privés (module) ---
-
-
-def _has_piece_justificative(active_revision: dict[str, Any]) -> bool:
-    """Indique si la révision contient au moins une pièce justificative, blocs inclus."""
-    descriptors = active_revision.get("champDescriptors") or []
-    inner_descriptors = [
-        inner
-        for descriptor in descriptors
-        for inner in descriptor.get("champDescriptors") or []
-    ]
-    return any(
-        descriptor.get("__typename") == "PieceJustificativeChampDescriptor"
-        for descriptor in descriptors + inner_descriptors
-    )
 
 
 def _pj_ocr_columns(

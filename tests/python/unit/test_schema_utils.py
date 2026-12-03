@@ -1,182 +1,11 @@
 from unittest.mock import MagicMock, patch
 
-import pytest
-import requests
-
 from dn.extract import PJ_OCR_VALUE_KEYS
 from schema_utils import (
     PJ_OCR_GRIST_TYPES,
-    get_problematic_descriptor_ids_from_schema,
-    auto_clean_schema_descriptors,
     create_columns_from_schema,
-    get_demarche_schema,
     ensure_sync_table_structure,
 )
-
-
-class TestSchemaUtils:
-    """Tests unitaires pour les utilitaires de schéma"""
-
-    def test_get_problematic_descriptor_ids_from_schema(self):
-        """Test l'extraction des IDs problématiques"""
-        schema = {
-            "activeRevision": {
-                "champDescriptors": [
-                    {
-                        "id": "1",
-                        "__typename": "TextChampDescriptor",
-                        "type": "text"
-                    },
-                    {
-                        "id": "2",
-                        "__typename": "HeaderSectionChampDescriptor",
-                        "type": "header_section"
-                    },
-                    {
-                        "id": "3",
-                        "__typename": "ExplicationChampDescriptor",
-                        "type": "explication"
-                    },
-                    {
-                        "__typename": "RepetitionChampDescriptor",
-                        "champDescriptors": [
-                            {
-                                "id": "4",
-                                "__typename": "TextChampDescriptor",
-                                "type": "text"
-                            },
-                            {
-                                "id": "5",
-                                "__typename": "HeaderSectionChampDescriptor",
-                                "type": "header_section"
-                            }
-                        ]
-                    }
-                ],
-                "annotationDescriptors": [
-                    {
-                        "id": "6",
-                        "__typename": "TextChampDescriptor",
-                        "type": "text"
-                    },
-                    {
-                        "id": "7",
-                        "__typename": "ExplicationChampDescriptor",
-                        "type": "explication"
-                    }
-                ]
-            }
-        }
-
-        problematic_ids = get_problematic_descriptor_ids_from_schema(schema)
-
-        expected_ids = {"2", "3", "5", "7"}
-        assert problematic_ids == expected_ids
-
-    def test_get_problematic_descriptor_ids_empty_schema(self):
-        """Test avec un schéma vide"""
-        schema = {
-            "activeRevision": {
-                "champDescriptors": [],
-                "annotationDescriptors": []
-            }
-        }
-        problematic_ids = get_problematic_descriptor_ids_from_schema(schema)
-        assert problematic_ids == set()
-
-    def test_get_problematic_descriptor_ids_no_active_revision(self):
-        """Test sans révision active"""
-        schema = {}
-        problematic_ids = get_problematic_descriptor_ids_from_schema(schema)
-        assert problematic_ids == set()
-
-    def test_auto_clean_schema_descriptors(self):
-        """Test le nettoyage automatique des descripteurs"""
-        schema = {
-            "activeRevision": {
-                "champDescriptors": [
-                    {
-                        "id": "1",
-                        "__typename": "TextChampDescriptor",
-                        "type": "text",
-                        "label": "Text"
-                    },
-                    {
-                        "id": "2",
-                        "__typename": "HeaderSectionChampDescriptor",
-                        "type": "header_section",
-                        "label": "Header"
-                    },
-                    {
-                        "id": "3",
-                        "__typename": "ExplicationChampDescriptor",
-                        "type": "explication",
-                        "label": "Explication"
-                    },
-                    {
-                        "__typename": "RepetitionChampDescriptor",
-                        "champDescriptors": [
-                            {
-                                "id": "4",
-                                "__typename": "TextChampDescriptor",
-                                "type": "text",
-                                "label": "Inner Text"
-                            },
-                            {
-                                "id": "5",
-                                "__typename": "HeaderSectionChampDescriptor",
-                                "type": "header_section",
-                                "label": "Inner Header"
-                            }
-                        ]
-                    }
-                ],
-                "annotationDescriptors": [
-                    {
-                        "id": "6",
-                        "__typename": "TextChampDescriptor",
-                        "type": "text",
-                        "label": "Annotation"
-                    },
-                    {
-                        "id": "7",
-                        "__typename": "ExplicationChampDescriptor",
-                        "type": "explication",
-                        "label": "Annotation Expl"
-                    }
-                ]
-            }
-        }
-
-        cleaned = auto_clean_schema_descriptors(schema)
-
-        # Vérifier que les champs problématiques sont filtrés
-        champ_descriptors = cleaned["activeRevision"]["champDescriptors"]
-        assert len(champ_descriptors) == 2  # Text + Repetition nettoyé
-
-        # Le bloc répétable devrait avoir un sous-champ nettoyé
-        repetition = next(
-            d for d in champ_descriptors
-            if d.get("__typename") == "RepetitionChampDescriptor"
-        )
-        assert len(repetition["champDescriptors"]) == 1  # Seulement le Text
-
-        # Annotations nettoyées
-        annotation_descriptors = cleaned[
-            "activeRevision"
-        ]["annotationDescriptors"]
-        assert len(annotation_descriptors) == 1  # Seulement le Text
-
-    def test_auto_clean_schema_descriptors_empty(self):
-        """Test avec un schéma vide"""
-        schema = {
-            "activeRevision": {
-                "champDescriptors": [],
-                "annotationDescriptors": []
-            }
-        }
-        cleaned = auto_clean_schema_descriptors(schema)
-        assert cleaned == schema
 
 
 class TestEnsureSyncTableStructure:
@@ -208,10 +37,9 @@ class TestEnsureSyncTableStructure:
         post_response = MagicMock()
         post_response.status_code = 200
         self.client.add_columns.return_value = post_response
-        with (
-            patch("schema_utils.API_TOKEN", "fake-token"),
-            patch("schema_utils.requests.post") as mock_post,
-        ):
+        with patch(
+            "schema_utils.get_demandeur_type", return_value="PersonneMorale"
+        ) as mock_demandeur:
             result = ensure_sync_table_structure(
                 self.client, 123, self._column_types()
             )
@@ -221,27 +49,17 @@ class TestEnsureSyncTableStructure:
         assert self.client.add_columns.call_args.args[1] == [
             {"id": "nouveau_col", "type": "Text"}
         ]
-        assert mock_post.call_count == 1
-        assert "columns" not in mock_post.call_args.kwargs["json"]
+        mock_demandeur.assert_called_once_with(123)
 
     def test_get_error_no_post(self):
         """GET en échec -> aucun POST de colonnes"""
         self.client.get_columns.return_value = {}
-        with (
-            patch("schema_utils.API_TOKEN", "fake-token"),
-            patch("schema_utils.requests.post") as mock_post,
-        ):
+        with patch("schema_utils.get_demandeur_type", return_value="PersonneMorale"):
             result = ensure_sync_table_structure(
                 self.client, 123, self._column_types()
             )
         assert result["dossiers"] == "Demarche_123_dossiers"
         self.client.add_columns.assert_not_called()
-        column_posts = [
-            c
-            for c in mock_post.call_args_list
-            if "columns" in c.kwargs.get("json", {})
-        ]
-        assert column_posts == []
 
 
 RIB_SUFFIXES = ["titulaire", "iban", "bic", "nom_de_la_banque"]
@@ -491,191 +309,3 @@ class TestCreateColumnsFromSchemaPjOcrBlocs:
     def test_pj_sans_ocr_dans_un_bloc(self):
         types = self._block_types(_make_block_pj_schema({"desc_pj": []}))
         assert not [col for col in types if col.startswith("avis_")]
-
-
-class TestGetDemarcheSchemaPjOcrColumns:
-    """Tests sur la récupération des sous-colonnes OCR des PJ par get_demarche_schema"""
-
-
-def _mock_graphql_response(payload):
-    response = MagicMock()
-    response.status_code = 200
-    response.json.return_value = payload
-    return response
-
-
-def _text_demarche():
-    return {
-        "title": "Test démarche",
-        "activeRevision": {
-            "id": "rev_1",
-            "champDescriptors": [
-                {"__typename": "TextChampDescriptor", "id": "d1", "label": "Nom"}
-            ],
-            "annotationDescriptors": [],
-        },
-    }
-
-
-# Les appels HTTP sont simulés au niveau de requests.Session.request, commun à
-# requests.post et aux sessions : les tests ne dépendent pas du client utilisé.
-@patch("dn.client.API_TOKEN", "token")
-@patch("schema_utils.API_TOKEN", "token")
-@patch.object(requests.Session, "request")
-class TestGetDemarcheSchema:
-    """Tests sur la récupération du schéma d'une démarche par get_demarche_schema"""
-
-    @patch(
-        "schema_utils.get_pj_ocr_columns",
-        return_value={"desc_pj": [("RIB – IBAN", "TextColumn")]},
-    )
-    def test_colonnes_ajoutees_si_pj(self, mock_natures, mock_request):
-        demarche = _make_pj_schema("Coordonnées bancaires")
-        mock_request.return_value = _mock_graphql_response(
-            {"data": {"demarche": demarche}}
-        )
-
-        result = get_demarche_schema(123)
-
-        mock_natures.assert_called_once_with(123)
-        assert result["pj_ocr_columns"] == {"desc_pj": [("RIB – IBAN", "TextColumn")]}
-
-    @patch("schema_utils.get_pj_ocr_columns", return_value={"desc_pj": []})
-    def test_colonnes_ajoutees_si_pj_dans_un_bloc(self, mock_natures, mock_request):
-        mock_request.return_value = _mock_graphql_response(
-            {"data": {"demarche": _make_block_pj_schema()}}
-        )
-
-        result = get_demarche_schema(123)
-
-        mock_natures.assert_called_once_with(123)
-        assert result["pj_ocr_columns"] == {"desc_pj": []}
-
-    @patch("schema_utils.get_pj_ocr_columns")
-    def test_pas_d_appel_sans_pj(self, mock_natures, mock_request):
-        mock_request.return_value = _mock_graphql_response(
-            {"data": {"demarche": _text_demarche()}}
-        )
-
-        result = get_demarche_schema(123)
-
-        mock_natures.assert_not_called()
-        assert "pj_ocr_columns" not in result
-
-    def test_erreur_de_permissions_ignoree(self, mock_request):
-        """Une erreur GraphQL de permissions n'empêche pas de lire le schéma"""
-        mock_request.return_value = _mock_graphql_response(
-            {
-                "data": {"demarche": _text_demarche()},
-                "errors": [{"message": "hidden due to permissions"}],
-            }
-        )
-
-        result = get_demarche_schema(123)
-
-        assert result["title"] == "Test démarche"
-
-    def test_autre_erreur_graphql_leve_une_exception(self, mock_request):
-        mock_request.return_value = _mock_graphql_response(
-            {"data": None, "errors": [{"message": "Demarche introuvable"}]}
-        )
-
-        with pytest.raises(Exception, match="Demarche introuvable"):
-            get_demarche_schema(123)
-
-    def test_seules_les_autres_erreurs_sont_signalees(self, mock_request):
-        """Les erreurs de permissions sont retirées du message d'erreur"""
-        mock_request.return_value = _mock_graphql_response(
-            {
-                "data": None,
-                "errors": [
-                    {"message": "hidden due to permissions"},
-                    {"message": "Demarche introuvable"},
-                ],
-            }
-        )
-
-        with pytest.raises(Exception) as error:
-            get_demarche_schema(123)
-
-        assert str(error.value) == "GraphQL errors: Demarche introuvable"
-
-    def test_requete_porte_le_token_et_le_numero_de_demarche(self, mock_request):
-        mock_request.return_value = _mock_graphql_response(
-            {"data": {"demarche": _text_demarche()}}
-        )
-
-        get_demarche_schema("123")
-
-        kwargs = mock_request.call_args.kwargs
-        assert kwargs["json"]["variables"] == {"demarcheNumber": 123}
-        assert kwargs["headers"]["Authorization"] == "Bearer token"
-
-    def test_demarche_absente_leve_une_exception(self, mock_request):
-        mock_request.return_value = _mock_graphql_response({"data": {"demarche": None}})
-
-        with pytest.raises(Exception, match="Aucune donnée de démarche"):
-            get_demarche_schema(123)
-
-    def test_revision_active_absente_leve_une_exception(self, mock_request):
-        mock_request.return_value = _mock_graphql_response(
-            {"data": {"demarche": {"title": "Test", "activeRevision": None}}}
-        )
-
-        with pytest.raises(Exception, match="Aucune révision active"):
-            get_demarche_schema(123)
-
-    def test_erreur_http_leve_une_exception(self, mock_request):
-        response = _mock_graphql_response({})
-        response.raise_for_status.side_effect = requests.HTTPError("500")
-        mock_request.return_value = response
-
-        with pytest.raises(requests.HTTPError):
-            get_demarche_schema(123)
-
-    def test_sans_token_leve_une_erreur(self, mock_request):
-        with (
-            patch("dn.client.API_TOKEN", ""),
-            patch("schema_utils.API_TOKEN", ""),
-            pytest.raises(ValueError),
-        ):
-            get_demarche_schema(123)
-
-        mock_request.assert_not_called()
-
-    def _demarche_avec_champs_sans_donnees(self):
-        demarche = _text_demarche()
-        demarche["activeRevision"]["champDescriptors"] += [
-            {
-                "__typename": "HeaderSectionChampDescriptor",
-                "id": "d_titre",
-                "label": "Section",
-            },
-            {
-                "__typename": "ExplicationChampDescriptor",
-                "id": "d_explication",
-                "label": "Aide",
-            },
-        ]
-        return demarche
-
-    def test_champs_sans_donnees_retires(self, mock_request):
-        """titres de section et explications absents du schéma rendu"""
-        mock_request.return_value = _mock_graphql_response(
-            {"data": {"demarche": self._demarche_avec_champs_sans_donnees()}}
-        )
-
-        result = get_demarche_schema(123)
-
-        descriptors = result["activeRevision"]["champDescriptors"]
-        assert [descriptor["id"] for descriptor in descriptors] == ["d1"]
-
-    def test_ids_des_champs_sans_donnees_fournis(self, mock_request):
-        """les ids des champs retirés sont fournis pour create_columns_from_schema"""
-        mock_request.return_value = _mock_graphql_response(
-            {"data": {"demarche": self._demarche_avec_champs_sans_donnees()}}
-        )
-
-        result = get_demarche_schema(123)
-
-        assert result["metadata"]["problematic_ids"] == {"d_titre", "d_explication"}

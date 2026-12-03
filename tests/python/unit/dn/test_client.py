@@ -11,7 +11,9 @@ from dn.client import (
     DEMARCHES_MAX_RANDOM_DELAY_SECONDS,
     DemarcheNoAccessError,
     DnUnavailableError,
+    get_clean_demarche_schema,
     get_deleted_dossiers,
+    get_demandeur_type,
     get_demarche_groupe_numbers,
     get_demarche_instructeurs,
     get_groups,
@@ -1463,3 +1465,267 @@ class TestGetDemarcheGroupeNumbers:
 
         with pytest.raises(Exception, match="503"):
             get_demarche_groupe_numbers(123)
+
+
+def _text_demarche():
+    return {
+        "title": "Test démarche",
+        "activeRevision": {
+            "id": "rev_1",
+            "champDescriptors": [
+                {"__typename": "TextChampDescriptor", "id": "d1", "label": "Nom"}
+            ],
+            "annotationDescriptors": [],
+        },
+    }
+
+
+def _pj_demarche(label, descriptor_id="desc_pj"):
+    demarche = _text_demarche()
+    demarche["activeRevision"]["champDescriptors"] = [
+        {
+            "__typename": "PieceJustificativeChampDescriptor",
+            "id": descriptor_id,
+            "type": "piece_justificative",
+            "label": label,
+        }
+    ]
+    return demarche
+
+
+def _block_pj_demarche():
+    return {
+        "title": "Test démarche",
+        "activeRevision": {
+            "id": "rev_1",
+            "champDescriptors": [
+                {
+                    "__typename": "RepetitionChampDescriptor",
+                    "id": "desc_bloc",
+                    "type": "repetition",
+                    "label": "Foyer",
+                    "champDescriptors": [
+                        {
+                            "__typename": "PieceJustificativeChampDescriptor",
+                            "id": "desc_pj",
+                            "type": "piece_justificative",
+                            "label": "Avis",
+                        }
+                    ],
+                }
+            ],
+            "annotationDescriptors": [],
+        },
+    }
+
+
+# Les appels HTTP sont simulés au niveau de requests.Session.request, commun à
+# toutes les requêtes GraphQL du module.
+@patch("dn.client.API_TOKEN", "token")
+@patch.object(requests.Session, "request")
+class TestGetCleanDemarcheSchema:
+    """Schéma d'une démarche nettoyé des champs sans données"""
+
+    @patch(
+        "dn.client.get_pj_ocr_columns",
+        return_value={"desc_pj": [("RIB – IBAN", "TextColumn")]},
+    )
+    def test_colonnes_ocr_ajoutees_si_pj(self, mock_natures, mock_request):
+        mock_request.return_value = _mock_response(
+            json_data={"data": {"demarche": _pj_demarche("Coordonnées bancaires")}}
+        )
+
+        result = get_clean_demarche_schema(123)
+
+        mock_natures.assert_called_once_with(123)
+        assert result["pj_ocr_columns"] == {"desc_pj": [("RIB – IBAN", "TextColumn")]}
+
+    @patch("dn.client.get_pj_ocr_columns", return_value={"desc_pj": []})
+    def test_colonnes_ocr_ajoutees_si_pj_dans_un_bloc(self, mock_natures, mock_request):
+        mock_request.return_value = _mock_response(
+            json_data={"data": {"demarche": _block_pj_demarche()}}
+        )
+
+        result = get_clean_demarche_schema(123)
+
+        mock_natures.assert_called_once_with(123)
+        assert result["pj_ocr_columns"] == {"desc_pj": []}
+
+    @patch("dn.client.get_pj_ocr_columns")
+    def test_pas_d_appel_sans_pj(self, mock_natures, mock_request):
+        mock_request.return_value = _mock_response(
+            json_data={"data": {"demarche": _text_demarche()}}
+        )
+
+        result = get_clean_demarche_schema(123)
+
+        mock_natures.assert_not_called()
+        assert "pj_ocr_columns" not in result
+
+    def test_erreur_de_permissions_ignoree(self, mock_request):
+        """Une erreur GraphQL de permissions n'empêche pas de lire le schéma"""
+        mock_request.return_value = _mock_response(
+            json_data={
+                "data": {"demarche": _text_demarche()},
+                "errors": [{"message": "hidden due to permissions"}],
+            }
+        )
+
+        result = get_clean_demarche_schema(123)
+
+        assert result["title"] == "Test démarche"
+
+    def test_autre_erreur_graphql_leve_une_exception(self, mock_request):
+        mock_request.return_value = _mock_response(
+            json_data={"data": None, "errors": [{"message": "Demarche introuvable"}]}
+        )
+
+        with pytest.raises(Exception, match="Demarche introuvable"):
+            get_clean_demarche_schema(123)
+
+    def test_seules_les_autres_erreurs_sont_signalees(self, mock_request):
+        """Les erreurs de permissions sont retirées du message d'erreur"""
+        mock_request.return_value = _mock_response(
+            json_data={
+                "data": None,
+                "errors": [
+                    {"message": "hidden due to permissions"},
+                    {"message": "Demarche introuvable"},
+                ],
+            }
+        )
+
+        with pytest.raises(Exception) as error:
+            get_clean_demarche_schema(123)
+
+        assert str(error.value) == "GraphQL errors: Demarche introuvable"
+
+    def test_requete_porte_le_token_et_le_numero_de_demarche(self, mock_request):
+        mock_request.return_value = _mock_response(
+            json_data={"data": {"demarche": _text_demarche()}}
+        )
+
+        get_clean_demarche_schema("123")
+
+        kwargs = mock_request.call_args.kwargs
+        assert kwargs["json"]["variables"] == {"demarcheNumber": 123}
+        assert kwargs["headers"]["Authorization"] == "Bearer token"
+
+    def test_demarche_absente_leve_une_exception(self, mock_request):
+        mock_request.return_value = _mock_response(
+            json_data={"data": {"demarche": None}}
+        )
+
+        with pytest.raises(Exception, match="Aucune donnée de démarche"):
+            get_clean_demarche_schema(123)
+
+    def test_revision_active_absente_leve_une_exception(self, mock_request):
+        mock_request.return_value = _mock_response(
+            json_data={"data": {"demarche": {"title": "Test", "activeRevision": None}}}
+        )
+
+        with pytest.raises(Exception, match="Aucune révision active"):
+            get_clean_demarche_schema(123)
+
+    def test_erreur_http_leve_une_exception(self, mock_request):
+        response = _mock_response(json_data={})
+        response.raise_for_status.side_effect = requests.HTTPError("500")
+        mock_request.return_value = response
+
+        with pytest.raises(requests.HTTPError):
+            get_clean_demarche_schema(123)
+
+    def test_sans_token_leve_une_erreur(self, mock_request):
+        with (
+            patch("dn.client.API_TOKEN", ""),
+            pytest.raises(ValueError),
+        ):
+            get_clean_demarche_schema(123)
+
+        mock_request.assert_not_called()
+
+    def _demarche_avec_champs_sans_donnees(self):
+        demarche = _text_demarche()
+        demarche["activeRevision"]["champDescriptors"] += [
+            {
+                "__typename": "HeaderSectionChampDescriptor",
+                "id": "d_titre",
+                "label": "Section",
+            },
+            {
+                "__typename": "ExplicationChampDescriptor",
+                "id": "d_explication",
+                "label": "Aide",
+            },
+        ]
+        return demarche
+
+    def test_champs_sans_donnees_retires(self, mock_request):
+        """titres de section et explications absents du schéma rendu"""
+        mock_request.return_value = _mock_response(
+            json_data={"data": {"demarche": self._demarche_avec_champs_sans_donnees()}}
+        )
+
+        result = get_clean_demarche_schema(123)
+
+        descriptors = result["activeRevision"]["champDescriptors"]
+        assert [descriptor["id"] for descriptor in descriptors] == ["d1"]
+
+    def test_ids_des_champs_sans_donnees_fournis(self, mock_request):
+        """les ids des champs retirés sont fournis pour create_columns_from_schema"""
+        mock_request.return_value = _mock_response(
+            json_data={"data": {"demarche": self._demarche_avec_champs_sans_donnees()}}
+        )
+
+        result = get_clean_demarche_schema(123)
+
+        assert result["metadata"]["no_data_ids"] == {"d_titre", "d_explication"}
+
+
+@patch("dn.client.API_TOKEN", "token")
+@patch.object(requests.Session, "request")
+class TestGetDemandeurType:
+    """Type de demandeur lu sur le premier dossier de la démarche"""
+
+    def _reponse_demandeur(self, typename):
+        return _mock_response(
+            json_data={
+                "data": {
+                    "demarche": {
+                        "dossiers": {
+                            "nodes": [{"demandeur": {"__typename": typename}}]
+                        }
+                    }
+                }
+            }
+        )
+
+    def test_personne_physique(self, mock_request):
+        mock_request.return_value = self._reponse_demandeur("PersonnePhysique")
+        assert get_demandeur_type(123) == "PersonnePhysique"
+
+    def test_personne_morale(self, mock_request):
+        mock_request.return_value = self._reponse_demandeur("PersonneMorale")
+        assert get_demandeur_type(123) == "PersonneMorale"
+
+    def test_personne_morale_incomplete_traitee_comme_morale(self, mock_request):
+        mock_request.return_value = self._reponse_demandeur("PersonneMoraleIncomplete")
+        assert get_demandeur_type(123) == "PersonneMorale"
+
+    def test_aucun_dossier_repli_sur_personne_morale(self, mock_request):
+        mock_request.return_value = _mock_response(
+            json_data={"data": {"demarche": {"dossiers": {"nodes": []}}}}
+        )
+        assert get_demandeur_type(123) == "PersonneMorale"
+
+    def test_erreur_graphql_retourne_none(self, mock_request):
+        mock_request.return_value = _mock_response(
+            json_data={"data": None, "errors": [{"message": "Demarche introuvable"}]}
+        )
+        assert get_demandeur_type(123) is None
+
+    def test_erreur_http_repli_sur_personne_morale(self, mock_request):
+        response = _mock_response(json_data={})
+        response.raise_for_status.side_effect = requests.HTTPError("500")
+        mock_request.return_value = response
+        assert get_demandeur_type(123) == "PersonneMorale"

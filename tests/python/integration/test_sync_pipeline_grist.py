@@ -15,9 +15,9 @@ la vraie pagination DS est donc traversée. Ce faux serveur sert un dossier
 "résumé" ou "détaillé" selon la query reçue, si bien qu'une requête qui
 abandonnerait les détails se verrait dans l'état final Grist.
 
-Sont mockés, pour isoler le périmètre : `get_demarche_schema` (schéma DS),
+Sont mockés, pour isoler le périmètre : `get_clean_demarche_schema` (schéma DS),
 `sync_instructeurs`, `check_deleted_dossiers`,
-`detect_demandeur_type` et `hide_columns_with_id` (dernière tâche de niveau
+`get_demandeur_type` et `hide_columns_with_id` (dernière tâche de niveau
 démarche, dont on vérifie seulement qu'elle est exécutée).
 
 Aucun service externe (DN, Grist, DB) n'est requis.
@@ -830,7 +830,7 @@ def run_pipeline(
         stack.enter_context(
             patch.object(
                 gpa,
-                "get_demarche_schema",
+                "get_clean_demarche_schema",
                 return_value=schema or make_schema(),
                 side_effect=schema_error,
             )
@@ -851,7 +851,7 @@ def run_pipeline(
             )
         )
         stack.enter_context(
-            patch.object(schema_utils, "detect_demandeur_type", return_value=None)
+            patch.object(schema_utils, "get_demandeur_type", return_value=None)
         )
         stack.enter_context(patch.object(gpa, "sync_instructeurs"))
         stack.enter_context(
