@@ -27,7 +27,6 @@ from dn.client import (
     iter_filtered_dossier_pages,
 )
 from dn.extract import dossier_to_flat_data
-from utils.timing import get_timings
 from schema_utils import (
     create_columns_from_schema,
     get_demarche_schema,
@@ -45,6 +44,7 @@ from sync.tasks.instructeurs import sync_instructeurs
 from utils.constants import EXIT_CODE_GRIST_READ_ERROR
 from utils.formatter import format_numbers
 from utils.log import (
+    log_api_timings,
     log_sync_error,
     log,
     log_verbose,
@@ -53,16 +53,6 @@ from utils.log import (
     log_next_sync_date,
     timestamped_error,
 )
-
-
-def print_api_timings():
-    timings = get_timings()
-    if not timings:
-        return
-
-    total_duration = sum(t["duration"] for t in timings)
-
-    log_verbose(f"[API] Total: {len(timings)} requêtes en {total_duration:.2f}s")
 
 
 def extract_demandeur_data(dossier, demandeur_type):
@@ -1100,16 +1090,15 @@ def main():
             f"{e}. Synchronisation interrompue pour ne pas créer de doublons ; "
             "elle reprendra au prochain lancement."
         )
-        print_api_timings()
         return EXIT_CODE_GRIST_READ_ERROR
+    finally:
+        log_api_timings()
 
     if success:
         log(f"Traitement de la démarche {demarche_number} terminé avec succès")
-        print_api_timings()
         return 0
     else:
         log_error(f"Échec du traitement de la démarche {demarche_number}")
-        print_api_timings()
         return 1
 
 

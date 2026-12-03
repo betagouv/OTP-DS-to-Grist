@@ -5,10 +5,12 @@ import pytest
 
 import utils.log
 from sync.output_parser import parse_output
+from utils.timing import clear_timings, timed
 from utils.log import (
     MAX_SYNC_ERRORS,
     SYNC_ERRORS_PREFIX,
     log,
+    log_api_timings,
     log_verbose,
     log_error,
     log_error_report,
@@ -261,3 +263,46 @@ class TestLogSyncError:
 
         assert result["error_count"] == 0
         assert result["sync_reason"] == "synced"
+
+
+class TestLogApiTimings:
+    """Résumé [API] des requêtes timées, en verbose uniquement"""
+
+    def test_rien_sans_timings(self, capsys, monkeypatch):
+        monkeypatch.setattr(utils.log, "LOG_LEVEL", 2)
+        clear_timings()
+        try:
+            log_api_timings()
+            assert capsys.readouterr().out == ""
+        finally:
+            clear_timings()
+
+    def test_total_affiche_en_verbose(self, capsys, monkeypatch):
+        monkeypatch.setattr(utils.log, "LOG_LEVEL", 2)
+        clear_timings()
+        try:
+
+            @timed("ma_requete", service="grist")
+            def requete():
+                return 42
+
+            requete()
+            log_api_timings()
+            assert capsys.readouterr().out.startswith("[API] Total: 1 requêtes en ")
+        finally:
+            clear_timings()
+
+    def test_invisible_au_niveau_par_defaut(self, capsys, monkeypatch):
+        monkeypatch.setattr(utils.log, "LOG_LEVEL", 1)
+        clear_timings()
+        try:
+
+            @timed("ma_requete", service="grist")
+            def requete():
+                return 42
+
+            requete()
+            log_api_timings()
+            assert capsys.readouterr().out == ""
+        finally:
+            clear_timings()

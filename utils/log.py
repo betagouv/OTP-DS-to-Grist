@@ -2,6 +2,8 @@ import json
 import os
 from datetime import datetime, timezone
 
+from utils.timing import get_timings
+
 PROGRESS_START = 2
 
 # Nombre maximal d'erreurs d'une synchro reproduites (logs serveur, sync_logs)
@@ -118,6 +120,16 @@ def log_sync_error(
         ),
         0,
     )
+
+
+def log_api_timings() -> None:
+    """Résumé des requêtes API timées (verbose) : total et durée cumulée."""
+    timings = get_timings()
+    if not timings:
+        return
+
+    total_duration = sum(t["duration"] for t in timings)
+    log_verbose(f"[API] Total: {len(timings)} requêtes en {total_duration:.2f}s")
 
 
 def log_error_report(
