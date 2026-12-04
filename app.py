@@ -131,69 +131,6 @@ _grist_key_access_cache: dict[tuple[str, str, str], tuple[float, str]] = {}
 _GRIST_KEY_ACCESS_CACHE_MAX_ENTRIES = 256
 
 
-def _cached_grist_key_access(base_url: str, api_key: str, doc_id: str) -> str:
-    """Niveau d'accès de la clé sur le document, avec cache TTL en mémoire.
-
-    Renvoie un niveau explicite `unavailable` quand Grist n'a pas répondu,
-    pour distinguer une indisponibilité transitoire d'un refus d'accès.
-    """
-    cache_key = (base_url, api_key, doc_id)
-    cached = _grist_key_access_cache.get(cache_key)
-    if cached and time.monotonic() - cached[0] < GRIST_KEY_ACCESS_CACHE_TTL_SECONDS:
-        return cached[1]
-
-    level = key_access_level(base_url, api_key, doc_id)
-
-    if len(_grist_key_access_cache) >= _GRIST_KEY_ACCESS_CACHE_MAX_ENTRIES:
-        _grist_key_access_cache.clear()
-    _grist_key_access_cache[cache_key] = (time.monotonic(), level)
-
-    return level
-
-
-def _blocklist_target_ip() -> str | None:
-    """
-    Adresse IP à prendre en compte pour la blocklist.
-
-    Retourne None si elle n'est pas exploitable ou si elle est en liste
-    blanche, pour que les deux hooks partagent exactement le même filtre.
-    """
-    client_ip = resolve_client_ip(request.headers)
-
-    if client_ip is None or is_whitelisted(client_ip, ip_blocklist_whitelist):
-        return None
-
-    return client_ip
-
-
-def _server_error_response() -> Response:
-    """
-    Réponse 500, au même format que celle d'une erreur non rattrapée
-    (JSON sous /api, page HTML ailleurs).
-    """
-    return app.make_response(handle_http_exception(InternalServerError()))
-
-
-def _mark_configs_used(otp_config_ids: Iterable[int]) -> None:
-    """
-    Note que le client de la requête en cours utilise ces configurations.
-
-    Sans IP exploitable, rien n'est noté. Un échec est journalisé sans faire
-    échouer la route : la trace sert l'exploitation, pas l'utilisateur.
-    """
-    client_ip = resolve_client_ip(request.headers)
-
-    if client_ip is None:
-        return
-
-    try:
-        config_usage.mark_used(client_ip, otp_config_ids)
-    except Exception as e:
-        log_error(
-            f"Utilisation des configurations non enregistrée pour l'IP {client_ip} : {e}"
-        )
-
-
 @app.before_request
 def check_banned_ip() -> tuple[Response, int] | None:
     """
@@ -292,72 +229,7 @@ def check_and_count_ip(response: Response) -> Response:
     return response
 
 
-def _shutdown_background_tasks() -> None:
-    """
-    Arrêt à la sortie du process : le scheduler d'abord, pour qu'aucun job
-    n'enfile pendant l'arrêt, puis le séquenceur, qui n'attend que la synchro
-    en cours (redéploiement pendant une longue file).
-    """
-    if scheduler.running:
-        scheduler.shutdown(wait=True)
-    sequencer.shutdown(cancel_pending=True)
-    sync_manager.shutdown_series()
-
-
-# Démarrage du scheduler au niveau module : c'est le seul endroit commun aux
-# deux points d'entrée, gunicorn (`app:app`) et `dev.py` (`poe dev`). Seul le
-# processus qui sert l'appli importe ce module : le processus parent du
-# reloader de `dev.py` ne l'importe jamais, aucun cron ne part donc deux fois.
-if not scheduler.running:
-    scheduler.start()
-    register_daily_sync_job(sync_manager)
-    log("Scheduler APScheduler démarré au chargement du module")
-    # Pas atexit.register : à la sortie, Python attend la fin des threads du
-    # pool (qui exécutent alors toute la file) avant les handlers atexit.
-    # threading._register_atexit (API privée) passe avant cette attente, et
-    # avant le handler du pool, enregistré plus tôt (ordre inverse).
-    threading._register_atexit(_shutdown_background_tasks)
-
-
 # Routes Flask
-
-def _version_info() -> dict[str, str]:
-    """Version affichée et lien vers son entrée du CHANGELOG."""
-    version = os.getenv("APP_VERSION")
-    if not version:
-        return {"version_display": "v inconnu", "release_url": "#"}
-
-    version_clean = version[1:] if version.startswith("v") else version
-    fallback_anchor = version_clean.replace(".", "")
-
-    # 0.6 → 0\.6(\.0)?
-    version_pattern = re.escape(version_clean)
-    if version_clean.count(".") == 1:
-        version_pattern += r"(?:\.0)?"
-
-    pattern = re.compile(
-        rf"^## \[(?P<version>{version_pattern})\]\([^)]+\) \((?P<date>\d{{4}}-\d{{2}}-\d{{2}})\)"
-    )
-
-    anchor = fallback_anchor
-
-    try:
-        with open(CHANGELOG_PATH, encoding="utf-8") as f:
-            for line in f:
-                match = pattern.match(line)
-                if match:
-                    version_from_title = match.group("version").replace(".", "")
-                    date = match.group("date")
-                    anchor = f"{version_from_title}-{date}"
-                    break
-    except FileNotFoundError:
-        pass
-
-    return {
-        "version_display": f"v {version_clean}",
-        "release_url": f"{GITHUB_CHANGELOG_BASE_URL}#{anchor}",
-    }
-
 
 @app.context_processor
 def inject_app_info():
@@ -955,3 +827,134 @@ def vite_asset(entry: str = "src/main.js") -> dict[str, str | None]:
 
 
 app.jinja_env.globals["vite_asset"] = vite_asset
+
+# --- Fonctions privées ---
+
+
+def _cached_grist_key_access(base_url: str, api_key: str, doc_id: str) -> str:
+    """Niveau d'accès de la clé sur le document, avec cache TTL en mémoire.
+
+    Renvoie un niveau explicite `unavailable` quand Grist n'a pas répondu,
+    pour distinguer une indisponibilité transitoire d'un refus d'accès.
+    """
+    cache_key = (base_url, api_key, doc_id)
+    cached = _grist_key_access_cache.get(cache_key)
+    if cached and time.monotonic() - cached[0] < GRIST_KEY_ACCESS_CACHE_TTL_SECONDS:
+        return cached[1]
+
+    level = key_access_level(base_url, api_key, doc_id)
+
+    if len(_grist_key_access_cache) >= _GRIST_KEY_ACCESS_CACHE_MAX_ENTRIES:
+        _grist_key_access_cache.clear()
+    _grist_key_access_cache[cache_key] = (time.monotonic(), level)
+
+    return level
+
+
+def _blocklist_target_ip() -> str | None:
+    """
+    Adresse IP à prendre en compte pour la blocklist.
+
+    Retourne None si elle n'est pas exploitable ou si elle est en liste
+    blanche, pour que les deux hooks partagent exactement le même filtre.
+    """
+    client_ip = resolve_client_ip(request.headers)
+
+    if client_ip is None or is_whitelisted(client_ip, ip_blocklist_whitelist):
+        return None
+
+    return client_ip
+
+
+def _server_error_response() -> Response:
+    """
+    Réponse 500, au même format que celle d'une erreur non rattrapée
+    (JSON sous /api, page HTML ailleurs).
+    """
+    return app.make_response(handle_http_exception(InternalServerError()))
+
+
+def _mark_configs_used(otp_config_ids: Iterable[int]) -> None:
+    """
+    Note que le client de la requête en cours utilise ces configurations.
+
+    Sans IP exploitable, rien n'est noté. Un échec est journalisé sans faire
+    échouer la route : la trace sert l'exploitation, pas l'utilisateur.
+    """
+    client_ip = resolve_client_ip(request.headers)
+
+    if client_ip is None:
+        return
+
+    try:
+        config_usage.mark_used(client_ip, otp_config_ids)
+    except Exception as e:
+        log_error(
+            f"Utilisation des configurations non enregistrée pour l'IP {client_ip} : {e}"
+        )
+
+
+def _shutdown_background_tasks() -> None:
+    """
+    Arrêt à la sortie du process : le scheduler d'abord, pour qu'aucun job
+    n'enfile pendant l'arrêt, puis le séquenceur, qui n'attend que la synchro
+    en cours (redéploiement pendant une longue file).
+    """
+    if scheduler.running:
+        scheduler.shutdown(wait=True)
+    sequencer.shutdown(cancel_pending=True)
+    sync_manager.shutdown_series()
+
+
+# Démarrage du scheduler au niveau module : c'est le seul endroit commun aux
+# deux points d'entrée, gunicorn (`app:app`) et `dev.py` (`poe dev`). Seul le
+# processus qui sert l'appli importe ce module : le processus parent du
+# reloader de `dev.py` ne l'importe jamais, aucun cron ne part donc deux fois.
+if not scheduler.running:
+    scheduler.start()
+    register_daily_sync_job(sync_manager)
+    log("Scheduler APScheduler démarré au chargement du module")
+    # Pas atexit.register : à la sortie, Python attend la fin des threads du
+    # pool (qui exécutent alors toute la file) avant les handlers atexit.
+    # threading._register_atexit (API privée) passe avant cette attente, et
+    # avant le handler du pool, enregistré plus tôt (ordre inverse).
+    threading._register_atexit(_shutdown_background_tasks)
+
+
+def _version_info() -> dict[str, str]:
+    """Version affichée et lien vers son entrée du CHANGELOG."""
+    version = os.getenv("APP_VERSION")
+    if not version:
+        return {"version_display": "v inconnu", "release_url": "#"}
+
+    version_clean = version[1:] if version.startswith("v") else version
+    fallback_anchor = version_clean.replace(".", "")
+
+    # 0.6 → 0\.6(\.0)?
+    version_pattern = re.escape(version_clean)
+    if version_clean.count(".") == 1:
+        version_pattern += r"(?:\.0)?"
+
+    pattern = re.compile(
+        rf"^## \[(?P<version>{version_pattern})\]\([^)]+\) \((?P<date>\d{{4}}-\d{{2}}-\d{{2}})\)"
+    )
+
+    anchor = fallback_anchor
+
+    try:
+        with open(CHANGELOG_PATH, encoding="utf-8") as f:
+            for line in f:
+                match = pattern.match(line)
+                if match:
+                    version_from_title = match.group("version").replace(".", "")
+                    date = match.group("date")
+                    anchor = f"{version_from_title}-{date}"
+                    break
+    except FileNotFoundError:
+        pass
+
+    return {
+        "version_display": f"v {version_clean}",
+        "release_url": f"{GITHUB_CHANGELOG_BASE_URL}#{anchor}",
+    }
+
