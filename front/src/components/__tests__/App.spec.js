@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 
 import App from '../../App.vue'
 import SyncSeriesTable from '../SyncSeriesTable.vue'
+import OtpFooter from '../OtpFooter.vue'
 import OtpAlert from '../ui/OtpAlert.vue'
 import { useSyncHistory } from '../../composables/useSyncHistory'
 import { isWidgetReadOnly } from '../../utils/gristContext'
@@ -109,5 +110,12 @@ describe('App', () => {
       expect(wrapper.findComponent(OTPFormStub).exists()).toBe(false)
       expect(wrapper.findComponent(OtpAlert).exists()).toBe(false)
     })
+  })
+
+  it('always shows the footer, even on a read-only document', async () => {
+    isWidgetReadOnly.mockResolvedValue(true)
+    const wrapper = await createWrapper()
+
+    expect(wrapper.findComponent(OtpFooter).exists()).toBe(true)
   })
 })
