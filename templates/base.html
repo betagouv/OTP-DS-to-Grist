@@ -164,55 +164,10 @@
       </nav>
     </header>
 
-    <!-- Contenu principal -->
-    <main class="fr-container fr-py-4w">
-      {% block content %}{% endblock %}
-    </main>
+    <!-- Contenu principal : le <main> est rendu par le composant racine App.vue -->
+    {% block content %}{% endblock %}
 
-    <!-- Pied de page -->
-    <footer class="fr-footer" role="contentinfo">
-      <div class="fr-container">
-        <div class="fr-footer__body">
-          <div class="fr-footer__brand fr-enlarge-link">
-            <a href="/" title="Retour à l'accueil">
-              <p class="fr-logo">
-                République
-                <br />Française
-              </p>
-            </a>
-          </div>
-          <div class="fr-footer__content">
-            <p class="fr-footer__content-desc">
-              Application de synchronisation pour Démarche Numérique et Grist
-            </p>
-          </div>
-        </div>
-        <div class="fr-footer__bottom">
-          <ul class="fr-footer__bottom-list">
-            <li class="fr-footer__bottom-item">
-              <span class="fr-footer__bottom-link"
-                >Version Flask optimisée - {{build_time}}</span
-              >
-            </li>
-            <li class="fr-footer__bottom-item">
-              <a
-                class="fr-footer__bottom-link"
-                href="{{release_url}}"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                {{version_display}}
-              </a>
-            </li>
-            <li class="fr-footer__bottom-item">
-              <span class="fr-footer__bottom-link"
-                >Synchro auto quotidienne à {{sync_schedule_time}}</span
-              >
-            </li>
-          </ul>
-        </div>
-      </div>
-    </footer>
+    <!-- Le pied de page est rendu par le composant Vue OtpFooter -->
 
     {% block scripts %}{% endblock %}
   </body>

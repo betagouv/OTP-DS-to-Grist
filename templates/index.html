@@ -2,6 +2,11 @@
 {% block content %}
   <script>
     window.HELP_LINKS = {{ help_links | tojson }}
+    window.APP_INFO = {{ {
+      'version_display': version_display,
+      'release_url': release_url,
+      'sync_schedule_time': sync_schedule_time
+    } | tojson }}
   </script>
   <div id="app"></div>
   {% if config.DEBUG %}

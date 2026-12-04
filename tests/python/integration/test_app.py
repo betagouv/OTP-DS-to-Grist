@@ -41,11 +41,13 @@ class TestEndpoints:
         assert b"One Trick Pony" in response.data
 
     def test_index_route_serves_vue_front(self, client):
-        """L'accueil sert le front Vue : point de montage et bundle Vite"""
+        """L'accueil sert le front Vue : point de montage, bundle Vite et données injectées"""
         response = client.get("/")
         html = response.get_data(as_text=True)
         assert '<div id="app"></div>' in html
         assert FAKE_VITE_JS in html
+        assert "window.HELP_LINKS" in html
+        assert "window.APP_INFO" in html
 
     def test_index_route_is_public(self, client):
         """L'accueil se charge sans jeton widget : le front Vue l'obtient ensuite"""
