@@ -1,15 +1,37 @@
-{% extends "base.html" %}
-{% block content %}
-  <script>
-    window.HELP_LINKS = {{ help_links | tojson }}
-  </script>
-  <div id="app"></div>
-  {% if config.DEBUG %}
-    <script type="module" src="{{ vite_asset('@vite/client').js }}"></script>
-  {% else %}
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta http-equiv="Cache-Control" content="no-store" />
+    <meta http-equiv="Pragma" content="no-cache" />
+    <meta http-equiv="Expires" content="0" />
+
+    <title>🦄 One Trick Pony DN to Grist</title>
+
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🦄</text></svg>"
+    />
+  </head>
+  <body>
+    <script>
+      window.HELP_LINKS = {{ help_links | tojson }}
+      window.APP_INFO = {{ {
+        'version_display': version_display,
+        'release_url': release_url,
+        'sync_schedule_time': sync_schedule_time
+      } | tojson }}
+      window.ENV_NAME = {{ env_name | tojson }}
+    </script>
+
+    <div id="app"></div>
+    {% if config.DEBUG %}
+      <script type="module" src="{{ vite_asset('@vite/client').js }}"></script>
+    {% else %}
       <link href="{{ vite_asset().css }}" rel="stylesheet">
-  {% endif %}
+    {% endif %}
 
-  <script type="module" src="{{ vite_asset().js }}"></script>
-
-{% endblock %}
+    <script type="module" src="{{ vite_asset().js }}"></script>
+  </body>
+</html>

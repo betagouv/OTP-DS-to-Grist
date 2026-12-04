@@ -5,6 +5,9 @@ import SyncProgress from './components/SyncProgress.vue'
 import SyncSeriesTable from './components/SyncSeriesTable.vue'
 import { useSyncHistory } from './composables/useSyncHistory'
 import NotificationToast from './components/NotificationToast.vue'
+import OtpNotice from './components/OtpNotice.vue'
+import OtpHeader from './components/OtpHeader.vue'
+import OtpFooter from './components/OtpFooter.vue'
 import OtpAlert from './components/ui/OtpAlert.vue'
 import { isWidgetReadOnly } from './utils/gristContext'
 
@@ -38,16 +41,23 @@ onMounted(async () => {
 <template>
   <NotificationToast />
 
-  <OtpAlert
-    v-if="readOnly"
-    type="error"
-    title="Accès éditeur requis"
-  >
-    Ce document est en lecture seule.
-  </OtpAlert>
+  <OtpNotice />
 
-  <header v-else-if="readOnly === false">
-    <div class="wrapper">
+  <OtpHeader />
+
+  <main class="fr-container fr-py-4w">
+    <OtpAlert
+      v-if="readOnly"
+      type="error"
+      title="Accès éditeur requis"
+    >
+      Ce document est en lecture seule.
+    </OtpAlert>
+
+    <div
+      v-else-if="readOnly === false"
+      class="wrapper"
+    >
       <!-- Tableau et barre accolés : la marge basse est portée par le groupe -->
       <div class="sync-status">
         <SyncSeriesTable
@@ -63,10 +73,17 @@ onMounted(async () => {
         @title-loaded="handleTitleLoaded"
       />
     </div>
-  </header>
+  </main>
+
+  <OtpFooter />
 </template>
 
 <style>
+/* Fix pour éviter les espaces énormes (repris de l'ancien templates/base.html) */
+.fr-container {
+  max-width: 1200px;
+}
+
 /* Les v-if non rendus ne laissent que des commentaires, ignorés par :empty */
 .sync-status:not(:empty) {
   margin-bottom: 2rem;
