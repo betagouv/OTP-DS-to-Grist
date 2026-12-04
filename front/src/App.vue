@@ -5,6 +5,7 @@ import SyncProgress from './components/SyncProgress.vue'
 import SyncSeriesTable from './components/SyncSeriesTable.vue'
 import { useSyncHistory } from './composables/useSyncHistory'
 import NotificationToast from './components/NotificationToast.vue'
+import OtpNotice from './components/OtpNotice.vue'
 import OtpHeader from './components/OtpHeader.vue'
 import OtpFooter from './components/OtpFooter.vue'
 import OtpAlert from './components/ui/OtpAlert.vue'
@@ -39,6 +40,8 @@ onMounted(async () => {
 
 <template>
   <NotificationToast />
+
+  <OtpNotice />
 
   <OtpHeader />
 
@@ -76,6 +79,11 @@ onMounted(async () => {
 </template>
 
 <style>
+/* Fix pour éviter les espaces énormes (repris de l'ancien templates/base.html) */
+.fr-container {
+  max-width: 1200px;
+}
+
 /* Les v-if non rendus ne laissent que des commentaires, ignorés par :empty */
 .sync-status:not(:empty) {
   margin-bottom: 2rem;

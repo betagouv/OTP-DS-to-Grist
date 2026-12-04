@@ -48,6 +48,7 @@ class TestEndpoints:
         assert FAKE_VITE_JS in html
         assert "window.HELP_LINKS" in html
         assert "window.APP_INFO" in html
+        assert "window.ENV_NAME" in html
 
     def test_index_route_is_public(self, client):
         """L'accueil se charge sans jeton widget : le front Vue l'obtient ensuite"""
