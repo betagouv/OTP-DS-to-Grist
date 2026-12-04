@@ -321,11 +321,11 @@ if not scheduler.running:
 
 # Routes Flask
 
-@app.context_processor
-def inject_version_info():
+def _version_info() -> dict[str, str]:
+    """Version affichée et lien vers son entrée du CHANGELOG."""
     version = os.getenv("APP_VERSION")
     if not version:
-        return dict(version_display="v inconnu", release_url="#")
+        return {"version_display": "v inconnu", "release_url": "#"}
 
     version_clean = version[1:] if version.startswith("v") else version
     fallback_anchor = version_clean.replace(".", "")
@@ -353,22 +353,23 @@ def inject_version_info():
     except FileNotFoundError:
         pass
 
-    return dict(
-        version_display=f"v {version_clean}",
-        release_url=f"{GITHUB_CHANGELOG_BASE_URL}#{anchor}",
-    )
+    return {
+        "version_display": f"v {version_clean}",
+        "release_url": f"{GITHUB_CHANGELOG_BASE_URL}#{anchor}",
+    }
 
 
 @app.context_processor
-def inject_env_name():
-    return dict(env_name=os.getenv("ENV", ""))
-
-
-@app.context_processor
-def inject_sync_schedule_hour():
+def inject_app_info():
+    """Données affichées par la coquille (index.html) : version, environnement,
+    horaire de la synchro quotidienne."""
     hour = os.getenv("SYNC_HOUR", "0")
     minute = os.getenv("SYNC_MINUTE", "0")
-    return dict(sync_schedule_time=f"{int(hour):02d}h{int(minute):02d}")
+    return {
+        **_version_info(),
+        "env_name": os.getenv("ENV", ""),
+        "sync_schedule_time": f"{int(hour):02d}h{int(minute):02d}",
+    }
 
 
 @app.route("/")
