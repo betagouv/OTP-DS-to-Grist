@@ -954,8 +954,3 @@ def vite_asset(entry: str = "src/main.js") -> dict[str, str | None]:
 
 
 app.jinja_env.globals["vite_asset"] = vite_asset
-
-
-@app.context_processor
-def inject_vite():
-    return {"vite_asset": vite_asset}
