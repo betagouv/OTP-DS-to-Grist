@@ -5,6 +5,7 @@ import SyncProgress from './components/SyncProgress.vue'
 import SyncSeriesTable from './components/SyncSeriesTable.vue'
 import { useSyncHistory } from './composables/useSyncHistory'
 import NotificationToast from './components/NotificationToast.vue'
+import OtpHeader from './components/OtpHeader.vue'
 import OtpFooter from './components/OtpFooter.vue'
 import OtpAlert from './components/ui/OtpAlert.vue'
 import { isWidgetReadOnly } from './utils/gristContext'
@@ -38,6 +39,8 @@ onMounted(async () => {
 
 <template>
   <NotificationToast />
+
+  <OtpHeader />
 
   <main class="fr-container fr-py-4w">
     <OtpAlert
