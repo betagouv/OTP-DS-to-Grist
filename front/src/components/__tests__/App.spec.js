@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 
 import App from '../../App.vue'
 import SyncSeriesTable from '../SyncSeriesTable.vue'
+import OtpHeader from '../OtpHeader.vue'
 import OtpFooter from '../OtpFooter.vue'
 import OtpAlert from '../ui/OtpAlert.vue'
 import { useSyncHistory } from '../../composables/useSyncHistory'
@@ -112,10 +113,11 @@ describe('App', () => {
     })
   })
 
-  it('always shows the footer, even on a read-only document', async () => {
+  it('always shows the header and the footer, even on a read-only document', async () => {
     isWidgetReadOnly.mockResolvedValue(true)
     const wrapper = await createWrapper()
 
+    expect(wrapper.findComponent(OtpHeader).exists()).toBe(true)
     expect(wrapper.findComponent(OtpFooter).exists()).toBe(true)
   })
 })
