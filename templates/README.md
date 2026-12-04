@@ -1,5 +1,6 @@
 # Templates
 
-Ce dossier contient la coquille HTML Jinja2 de l'interface :
-le layout commun (bandeau, en-tête, navigation)
-et la page qui charge l'application Vue de `front/`.
+`index.html` : unique template Jinja2 servi par Flask. Coquille minimale (head, meta,
+favicon), injection dans `window` des données serveur consommées par le front Vue
+(`HELP_LINKS`, `APP_INFO`, `ENV_NAME`), point de montage `<div id="app">` et chargement
+du bundle Vite. Toute l'interface est rendue en Vue dans `front/`.
