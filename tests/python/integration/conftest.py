@@ -100,8 +100,9 @@ def vite_build(monkeypatch):
     Le manifest (`static/dist`) n'est produit que par le build du front,
     absent de la CI Python.
     """
-    monkeypatch.setattr(
-        "app.vite_asset",
+    monkeypatch.setitem(
+        app.jinja_env.globals,
+        "vite_asset",
         lambda entry="src/main.js": {"js": FAKE_VITE_JS, "css": None},
     )
 
