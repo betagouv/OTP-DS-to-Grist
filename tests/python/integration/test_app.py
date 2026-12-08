@@ -60,13 +60,10 @@ class TestEndpoints:
         assert response.status_code == 302
         assert response.headers["Location"] == "/"
 
-    def test_wip_route_logs_redirect(self, client, caplog):
+    def test_wip_route_logs_redirect(self, client, capsys):
         """Chaque passage par /wip laisse un log repérable en production"""
-        with caplog.at_level(logging.WARNING):
-            client.get("/wip")
-        assert any(
-            "[REDIRECTION /wip]" in record.getMessage() for record in caplog.records
-        )
+        client.get("/wip")
+        assert "[REDIRECTION /wip]" in capsys.readouterr().out
 
     def test_execution_route_is_gone(self, client):
         """La route /execution n'existe plus : la page ne doit pas être visitable directement"""

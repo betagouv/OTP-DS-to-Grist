@@ -3,7 +3,6 @@ Application Flask pour la synchronisation Démarches Simplifiées vers Grist
 """
 
 import json
-import logging
 import os
 import re
 import threading
@@ -79,6 +78,7 @@ from sync.sync_manager import (
     missing_sync_fields,
 )
 from utils.formatter import to_local_iso
+from utils.log import log, log_error
 from utils.constants import (
     CHANGELOG_PATH,
     GITHUB_CHANGELOG_BASE_URL,
@@ -110,9 +110,7 @@ app.secret_key = os.environ.get("FLASK_SECRET_KEY", "dev-key-change-in-productio
 
 init_live_tracking(app, sync_manager)
 
-# Configuration du logging pour Flask
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+# Journalisation via utils/log.py (print stdout), comme le reste du projet
 
 # Protection anti-scanner : bannie les IP qui produisent trop de réponses 4xx.
 # Les compteurs vivent en mémoire, les bannissements en base :
@@ -190,9 +188,9 @@ def _mark_configs_used(otp_config_ids: Iterable[int]) -> None:
 
     try:
         config_usage.mark_used(client_ip, otp_config_ids)
-    except Exception:
-        logger.exception(
-            "Utilisation des configurations non enregistrée pour l'IP %s", client_ip
+    except Exception as e:
+        log_error(
+            f"Utilisation des configurations non enregistrée pour l'IP {client_ip} : {e}"
         )
 
 
@@ -211,17 +209,16 @@ def check_banned_ip() -> tuple[Response, int] | None:
 
     try:
         g.ip_banned = ip_blocklist_store.is_banned(client_ip)
-    except SQLAlchemyError:
+    except SQLAlchemyError as e:
         # Sans la base, l'IP ne peut être ni refusée ni autorisée
-        logger.exception(
-            "Vérification du bannissement impossible pour l'IP %s : "
-            "base de données en défaut",
-            client_ip,
+        log_error(
+            f"Vérification du bannissement impossible pour l'IP {client_ip} : "
+            f"base de données en défaut ({e})"
         )
         abort(500)
 
     if g.ip_banned:
-        logger.warning("Requête refusée : IP bannie %s", client_ip)
+        log(f"Requête refusée : IP bannie {client_ip}")
         return jsonify({"error": "Forbidden"}), 403
 
     return None
@@ -276,22 +273,20 @@ def check_and_count_ip(response: Response) -> Response:
     if hits >= IP_BLOCKLIST_THRESHOLD:
         try:
             banned_until = ip_blocklist_store.apply_ban(client_ip)
-        except SQLAlchemyError:
+        except SQLAlchemyError as e:
             # Une erreur levée après la route serait journalisée une seconde
             # fois par Flask : la réponse 500 est donc renvoyée directement
-            logger.exception(
-                "Bannissement de l'IP %s non enregistré : base de données en défaut",
-                client_ip,
+            log_error(
+                f"Bannissement de l'IP {client_ip} non enregistré : "
+                f"base de données en défaut ({e})"
             )
             return _server_error_response()
 
         banned_until_local = banned_until.astimezone()
 
-        logger.warning(
-            "IP bannie jusqu'au %s après %d hits dans la fenêtre : %s",
-            banned_until_local,
-            hits,
-            client_ip,
+        log(
+            f"IP bannie jusqu'au {banned_until_local} après {hits} hits "
+            f"dans la fenêtre : {client_ip}"
         )
 
     return response
@@ -316,7 +311,7 @@ def _shutdown_background_tasks() -> None:
 if not scheduler.running:
     scheduler.start()
     register_daily_sync_job(sync_manager)
-    logger.info("Scheduler APScheduler démarré au chargement du module")
+    log("Scheduler APScheduler démarré au chargement du module")
     # Pas atexit.register : à la sortie, Python attend la fin des threads du
     # pool (qui exécutent alors toute la file) avant les handlers atexit.
     # threading._register_atexit (API privée) passe avant cette attente, et
@@ -385,7 +380,7 @@ def index():
 @app.route("/wip")
 def wip() -> Response:
     """Ancienne adresse du front Vue, redirigée temporairement vers l'accueil."""
-    logger.warning("[REDIRECTION /wip] Accès à /wip, redirigé vers /")
+    log("[REDIRECTION /wip] Accès à /wip, redirigé vers /")
     return redirect(url_for("index"))
 
 
@@ -526,7 +521,7 @@ def api_config():
         except ConfigNotFoundError:
             raise
         except Exception as e:
-            logger.error(f"Erreur lors de la sauvegarde: {str(e)}")
+            log_error(f"Erreur lors de la sauvegarde: {e}")
             return jsonify(
                 {"success": False, "message": "Erreur interne lors de la sauvegarde."}
             ), 500
@@ -554,15 +549,15 @@ def api_delete_config():
         db.delete(otp_config)
         db.commit()
 
-        logger.info(f"Configuration supprimée: {requested_config_id}")
+        log(f"Configuration supprimée: {requested_config_id}")
         return jsonify(
             {"success": True, "message": "Configuration supprimée avec succès"}
         )
 
     except Exception as e:
         db.rollback()
-        logger.error(
-            f"Erreur lors de la suppression de la configuration {requested_config_id}: {str(e)}"
+        log_error(
+            f"Erreur lors de la suppression de la configuration {requested_config_id}: {e}"
         )
         return jsonify(
             {"success": False, "message": "Erreur interne lors de la suppression"}
@@ -661,7 +656,7 @@ def api_schedule():
 
     except Exception as e:
         db.rollback()
-        logger.error(f"Erreur dans api_schedule: {str(e)}")
+        log_error(f"Erreur dans api_schedule: {e}")
         return jsonify(
             {"success": False, "message": "Une erreur interne est survenue."}
         ), 500
@@ -698,7 +693,7 @@ def api_test_connection():
             demarche = require_demarche_access(api_token, demarche_number)
         except DemarcheAccessError as error:
             if isinstance(error, DnUnavailableError):
-                logger.error(
+                log_error(
                     f"Test de l'API Démarche Numérique impossible : {error.__cause__ or error}"
                 )
             success, message, title = False, str(error), None
@@ -748,7 +743,7 @@ def api_groups():
         return jsonify(groups)
 
     except Exception as e:
-        logger.error(f"Erreur lors de la récupération des groupes : {str(e)}")
+        log_error(f"Erreur lors de la récupération des groupes : {e}")
         return error_response(
             "Erreur lors de la récupération des groupes", 400
         )
@@ -809,8 +804,8 @@ def api_sync_log_latest_by_demarche():
         )
 
     except Exception as e:
-        logger.error(
-            f"Erreur lors de la lecture des dernières synchronisations par démarche: {str(e)}"
+        log_error(
+            f"Erreur lors de la lecture des dernières synchronisations par démarche: {e}"
         )
         return jsonify({"success": False, "message": "Erreur interne du serveur"}), 500
     finally:
@@ -869,7 +864,7 @@ def api_start_sync():
     except ConfigNotFoundError:
         raise
     except Exception as e:
-        logger.error(f"Erreur lors du démarrage de la synchronisation: {str(e)}")
+        log_error(f"Erreur lors du démarrage de la synchronisation: {e}")
         return jsonify({"success": False, "message": "Erreur interne du serveur"}), 500
 
 
@@ -926,8 +921,8 @@ def api_start_sync_all():
             }
         ), 409
     except Exception as e:
-        logger.error(
-            f"Erreur lors du démarrage de la synchronisation de toutes les démarches: {str(e)}"
+        log_error(
+            f"Erreur lors du démarrage de la synchronisation de toutes les démarches: {e}"
         )
         return jsonify({"success": False, "message": "Erreur interne du serveur"}), 500
 
