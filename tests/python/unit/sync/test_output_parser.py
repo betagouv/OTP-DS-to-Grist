@@ -2,21 +2,27 @@ import pytest
 
 import json
 import re
+import subprocess
+from unittest.mock import MagicMock
 
-from sync.incremental import SinceDates
-from sync.sync_result_parser import (
-    SYNC_ERRORS_PREFIX,
+from sync.output_parser import (
     SyncLogValuesParseError,
     _parse_success_count,
     _parse_error_count,
     _parse_sync_log_values,
-    emit_sync_errors,
-    send_sync_log_values,
+    error_message,
+    extract_errors,
     parse_output,
     read_sync_errors,
+    extract_stderr_errors,
+)
+from utils.log import (
+    MAX_SYNC_ERRORS,
+    SYNC_ERRORS_PREFIX,
+    log_sync_error,
+    log_next_sync_date,
     timestamped_error,
 )
-from utils.log import MAX_SYNC_ERRORS
 
 
 class TestParseSuccessCount:
@@ -101,62 +107,6 @@ class TestParseOutput:
         assert result["total_processed"] == 0
 
 
-class TestSyncLogValuesContract:
-    """Contrat d'émission/parsing de la ligne SYNC_LOG_VALUES entre le pipeline
-    (sous-processus) et le parent : durée et dates de la synchronisation
-    suivante. Absente → valeurs None. Présente mais illisible →
-    SyncLogValuesParseError en interne, signalée par le flag sync_log_values_error
-    sans impacter les compteurs."""
-
-    def test_emit_est_parsee_par_parse_output(self, capsys):
-        send_sync_log_values(
-            12.5,
-            SinceDates(
-                modified_dossiers_since="2024-02-01T00:00:00Z",
-                deleted_dossiers_since="2024-01-01T00:00:00Z",
-            ),
-        )
-        captured = capsys.readouterr()
-        assert captured.out.startswith("SYNC_LOG_VALUES: ")
-        result = parse_output(captured.out.splitlines())
-        assert result["duration_seconds"] == 12.5
-        assert result["modified_dossiers_since"] == "2024-02-01T00:00:00Z"
-        assert result["deleted_dossiers_since"] == "2024-01-01T00:00:00Z"
-        assert result["sync_log_values_error"] is False
-
-    def test_emit_sans_dates(self, capsys):
-        send_sync_log_values(3.0, SinceDates())
-        result = parse_output(capsys.readouterr().out.splitlines())
-        assert result["modified_dossiers_since"] is None
-        assert result["deleted_dossiers_since"] is None
-
-    def test_valeurs_absentes_sont_none(self):
-        result = parse_output(["Dossiers traités avec succès: 10"])
-        assert result["duration_seconds"] is None
-        assert result["modified_dossiers_since"] is None
-        assert result["deleted_dossiers_since"] is None
-        assert result["sync_log_values_error"] is False
-
-    def test_valeurs_malformees_signalees_sans_casser_les_compteurs(self):
-        lines = [
-            "SYNC_LOG_VALUES: {pas-du-json",
-            "Dossiers traités avec succès: 10",
-            "Dossiers en échec: 2",
-        ]
-        result = parse_output(lines)
-        assert result["duration_seconds"] is None
-        assert result["modified_dossiers_since"] is None
-        assert result["deleted_dossiers_since"] is None
-        assert result["sync_log_values_error"] is True
-        assert result["success_count"] == 10
-        assert result["error_count"] == 2
-
-    def test_valeurs_non_dict_signalees(self):
-        result = parse_output(["SYNC_LOG_VALUES: 42"])
-        assert result["duration_seconds"] is None
-        assert result["sync_log_values_error"] is True
-
-
 class TestParseSyncLogValues:
     """`_parse_sync_log_values` est le contrat : pas mon préfixe → None ; mon
     préfixe mais illisible → SyncLogValuesParseError (signal interne, attrapé
@@ -180,7 +130,7 @@ class TestParseSyncLogValues:
 
 class TestParseOutputWithDetailedErrorLogs:
     """Les logs d'erreur détaillés (table, dossier) ne doivent pas fausser les
-    compteurs, que `sync_result_parser` extrait de phrases précises."""
+    compteurs, que `output_parser` extrait de phrases précises."""
 
     def test_logs_detailles_laissent_intacts_les_compteurs(self):
         lignes = [
@@ -214,102 +164,13 @@ class TestParseOutputWithDetailedErrorLogs:
         assert result["error_count"] == 0
 
 
-class TestTimestampedError:
-    """Erreur horodatée à l'instant présent"""
-
-    def test_horodatage_utc_a_la_milliseconde(self):
-        error = timestamped_error("boom")
-
-        assert error["message"] == "boom"
-        assert re.fullmatch(
-            r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z", error["timestamp"]
-        )
-
-
-class TestSyncErrorsContract:
-    """Émission de la ligne SYNC_ERRORS par le sous-processus : première erreur
-    de chaque dossier en échec et erreurs générales, ignorée par parse_output."""
-
-    @staticmethod
-    def _emitted(capsys) -> dict:
-        line = capsys.readouterr().out.strip()
-        assert line.startswith(SYNC_ERRORS_PREFIX)
-        return json.loads(line[len(SYNC_ERRORS_PREFIX):])
-
-    def test_dossiers_dans_l_ordre_des_echecs_et_erreurs_generales(self, capsys):
-        dossier_errors = {
-            "7": {"timestamp": "2026-11-16T23:05:27.100Z", "message": "Création : 400"},
-            "3": {"timestamp": "2026-11-16T23:05:27.200Z", "message": "Préparation"},
-        }
-        general = [{"timestamp": "2026-11-16T23:05:28.000Z", "message": "Labels"}]
-
-        emit_sync_errors(dossier_errors, general)
-
-        assert self._emitted(capsys) == {
-            "dossiers": [
-                {
-                    "dossier": "7",
-                    "timestamp": "2026-11-16T23:05:27.100Z",
-                    "message": "Création : 400",
-                },
-                {
-                    "dossier": "3",
-                    "timestamp": "2026-11-16T23:05:27.200Z",
-                    "message": "Préparation",
-                },
-            ],
-            "dossiers_total": 2,
-            "general": general,
-        }
-
-    def test_dossiers_bornes_erreurs_generales_non_bornees(self, capsys):
-        """Au plus MAX_SYNC_ERRORS dossiers, les premiers en échec ; total conservé"""
-        count = MAX_SYNC_ERRORS + 5
-        dossier_errors = {
-            str(number): {"timestamp": "t", "message": "m"} for number in range(count)
-        }
-        general = [{"timestamp": "t", "message": f"g{n}"} for n in range(count)]
-
-        emit_sync_errors(dossier_errors, general)
-
-        emitted = self._emitted(capsys)
-        assert [d["dossier"] for d in emitted["dossiers"]] == [
-            str(number) for number in range(MAX_SYNC_ERRORS)
-        ]
-        assert emitted["dossiers_total"] == count
-        assert len(emitted["general"]) == count
-
-    def test_rien_n_est_emis_sans_erreur(self, capsys):
-        emit_sync_errors({}, [])
-
-        assert capsys.readouterr().out == ""
-
-    def test_accents_conserves(self, capsys):
-        emit_sync_errors({}, [{"timestamp": "t", "message": "Échec réseau"}])
-
-        assert "Échec réseau" in capsys.readouterr().out
-
-    def test_ignoree_par_parse_output(self, capsys):
-        """Une phrase de bilan dans un message ne modifie pas les compteurs"""
-        emit_sync_errors(
-            {"1": {"timestamp": "t", "message": "Dossiers en échec: 99"}},
-            [{"timestamp": "t", "message": "Grist déjà à jour"}],
-        )
-        lines = capsys.readouterr().out.splitlines()
-
-        result = parse_output(lines + ["Dossiers traités avec succès: 0"])
-
-        assert result["error_count"] == 0
-        assert result["sync_reason"] == "synced"
-
-
 class TestReadSyncErrors:
     """Lecture de la ligne SYNC_ERRORS dans la sortie du sous-processus"""
 
     def test_relit_ce_qui_est_emis(self, capsys):
         dossier_errors = {"7": {"timestamp": "t1", "message": "Création : 400"}}
         general = [{"timestamp": "t2", "message": "Labels"}]
-        emit_sync_errors(dossier_errors, general)
+        log_sync_error(dossier_errors, general)
         lines = ["Dossiers en échec: 1"] + capsys.readouterr().out.splitlines()
 
         assert read_sync_errors(lines) == {
@@ -335,3 +196,152 @@ class TestReadSyncErrors:
         assert re.fullmatch(
             r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z", error["timestamp"]
         )
+
+
+class TestExtractErrors:
+    def test_stderr_extraction(self):
+        """Erreurs extraites depuis stderr"""
+        e = MagicMock(spec=subprocess.CalledProcessError)
+        e.stderr = "Erreur de connexion\nToken invalide"
+
+        output_lines = []
+        result = extract_errors(e, output_lines)
+
+        assert len(result) == 2
+        assert "Erreur de connexion" in result
+        assert "Token invalide" in result
+
+    def test_stdout_erreur_extraction(self):
+        """Lignes ERREUR: extraites depuis stdout"""
+        e = MagicMock()
+        e.stderr = None
+
+        output_lines = [
+            "Progression: 50 - Traitement",
+            "ERREUR: Token invalide",
+            "ERREUR:  Connexion échouée",
+        ]
+        result = extract_errors(e, output_lines)
+
+        assert len(result) == 2
+        assert "Token invalide" in result
+        assert "Connexion échouée" in result
+
+    def test_combined_stderr_stdout(self):
+        """Combinaison stderr + stdout"""
+        e = MagicMock(spec=subprocess.CalledProcessError)
+        e.stderr = "Erreur système"
+
+        output_lines = ["ERREUR: Token expiré"]
+        result = extract_errors(e, output_lines)
+
+        assert len(result) == 2
+        assert "Erreur système" in result
+        assert "Token expiré" in result
+
+    def test_case_insensitive(self):
+        """ERREUR:, Erreur:, erreur: tous capturés"""
+        e = MagicMock()
+        e.stderr = None
+
+        output_lines = [
+            "ERREUR: Erreur majuscules",
+            "Erreur: Erreur capitalisé",
+            "erreur: Erreur minuscule",
+        ]
+        result = extract_errors(e, output_lines)
+
+        assert len(result) == 3
+        assert "Erreur majuscules" in result
+        assert "Erreur capitalisé" in result
+        assert "Erreur minuscule" in result
+
+    def test_empty_returns_empty_list(self):
+        """Pas d'erreurs → liste vide"""
+        e = MagicMock()
+        e.stderr = None
+
+        output_lines = ["Progression: 50", "Synchronisation terminée"]
+        result = extract_errors(e, output_lines)
+
+        assert result == []
+
+    def test_prefix_removed(self):
+        """Préfixe ERREUR: retiré du message"""
+        e = MagicMock()
+        e.stderr = None
+
+        output_lines = ["ERREUR: Message d'erreur"]
+        result = extract_errors(e, output_lines)
+
+        assert result[0] == "Message d'erreur"
+        assert "ERREUR:" not in result[0]
+
+    def test_empty_lines_ignored(self):
+        """Lignes vides ignorées"""
+        e = MagicMock(spec=subprocess.CalledProcessError)
+        e.stderr = "Erreur 1\n\nErreur 2\n\n"
+
+        output_lines = ["ERREUR: Erreur 3", "", "ERREUR: Erreur 4"]
+        result = extract_errors(e, output_lines)
+
+        assert len(result) == 4
+        assert "" not in result
+
+    def test_python_traceback_stderr_is_filtered(self):
+        """Le stderr d'un traceback Python se réduit à son message d'exception"""
+        e = MagicMock(spec=subprocess.CalledProcessError)
+        e.stderr = (
+            "Traceback (most recent call last):\n"
+            '  File "/app/grist_processor_working_all.py", line 1600, in main\n'
+            "    process_demarche(demarche)\n"
+            '  File "/app/grist_processor_working_all.py", line 42, in run\n'
+            "    raise GristReadError(detail)\n"
+            "GristReadError: Grist a refusé l'écriture (403)\n"
+        )
+
+        result = extract_errors(e, [])
+
+        assert result == ["GristReadError: Grist a refusé l'écriture (403)"]
+
+
+class TestErrorMessage:
+    def test_ligne_erreur_renvoie_le_message_sans_prefixe(self):
+        """Ligne ERREUR: → message sans le préfixe ni les espaces qui le suivent"""
+        assert error_message("ERREUR:  Connexion échouée") == "Connexion échouée"
+
+    def test_casse_ignoree(self):
+        """Erreur: et erreur: sont aussi des lignes d'erreur"""
+        assert error_message("Erreur: capitalisé") == "capitalisé"
+        assert error_message("erreur: minuscule") == "minuscule"
+
+    def test_ligne_ordinaire_renvoie_none(self):
+        """Une ligne sans ERREUR: n'est pas une erreur"""
+        assert error_message("Progression: 50 - Traitement") is None
+        assert error_message("Dossiers en échec: 11") is None
+
+
+class TestExtractStderrErrors:
+    def test_lignes_vides_ecartees(self):
+        """Chaque ligne non vide du stderr est un message"""
+        assert extract_stderr_errors("Erreur 1\n\n  \nErreur 2\n") == [
+            "Erreur 1",
+            "Erreur 2",
+        ]
+
+    def test_traceback_reduit_au_message_final(self):
+        """Les en-têtes et frames d'un traceback Python sont écartés"""
+        stderr = (
+            "Traceback (most recent call last):\n"
+            '  File "/app/grist_processor_working_all.py", line 42, in run\n'
+            "    raise GristReadError(detail)\n"
+            "GristReadError: Grist a refusé l'écriture (403)\n"
+        )
+
+        assert extract_stderr_errors(stderr) == [
+            "GristReadError: Grist a refusé l'écriture (403)"
+        ]
+
+    def test_stderr_vide(self):
+        """Stderr vide → aucun message"""
+        assert extract_stderr_errors("") == []

@@ -69,3 +69,12 @@ def format_json_value(json_value, max_length=10000) -> str | None:
         return str_value
 
 
+def format_numbers(numbers: set[str], limit: int = 20) -> str:
+    """Numéros triés, tronqués au-delà de `limit` pour garder un log lisible."""
+    ordered = sorted(numbers, key=lambda number: (len(number), number))
+    shown = ", ".join(ordered[:limit])
+    if len(ordered) > limit:
+        shown += f", … (+{len(ordered) - limit})"
+    return shown
+
+

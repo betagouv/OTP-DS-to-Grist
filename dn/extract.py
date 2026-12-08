@@ -3,10 +3,11 @@ from collections.abc import Callable, Iterator
 from functools import partial
 from typing import Any, Dict, List, NamedTuple
 
-from dn.client import DISPLAY_CHAMP_TYPES
+from dn.constants import DISPLAY_CHAMP_TYPES
 from dn.formatter import decode_base64_id
 from grist.utils import normalize_column_name
 from utils.formatter import format_json_value, unwrap_json_list
+from utils.log import log_verbose
 
 
 # Clé portant la valeur de chaque type de sous-colonne OCR d'une pièce
@@ -113,8 +114,7 @@ def iter_pj_ocr_columns(
 
     DN libelle les sous-colonnes "<libellé du champ> – <sous-libellé>"
     (ex. "RIB – Nom de la Banque"). Le libellé complet repart du libellé du
-    champ, pour que son nom normalisé corresponde à la colonne créée par
-    schema_utils.
+    champ, pour que son nom normalisé corresponde à la colonne créée.
     """
     for col in champ.get("columns") or []:
         value_key = PJ_OCR_VALUE_KEYS.get(col.get("__typename"))
@@ -132,8 +132,6 @@ def pj_ocr_sub_label(column_label: str | None) -> str:
     """
     Sous-libellé d'une sous-colonne OCR : DN libelle les sous-colonnes
     "<libellé du champ> – <sous-libellé>" (ex. "RIB – Nom de la Banque").
-    Partagé avec schema_utils pour que l'extraction et le schéma produisent
-    le même id de colonne.
     """
     return (column_label or "").rsplit(" – ", 1)[-1]
 
@@ -429,11 +427,9 @@ def dossier_to_flat_data(
         annotation_values.extend(extracted)
 
     # Extraction des blocs répétables
-    # ✅ FIX : Passer problematic_ids à extract_repetable_blocks
     repetable_rows = extract_repetable_blocks(
         dossier_data, problematic_ids=problematic_ids
     )
-    # ✅ NOUVELLE LIGNE
     demandeur_info = extract_demandeur_info(dossier_data)
 
     return {
@@ -472,6 +468,91 @@ def extract_avis_from_dossier(dossier_data: Dict[str, Any]) -> List[Dict[str, An
         )
 
     return records
+
+
+def get_no_data_descriptor_ids(demarche_schema: dict[str, Any]) -> set[str]:
+    """Ids des descripteurs de champs et d'annotations qui ne portent pas de
+    données (titres de section, explications), blocs répétables inclus."""
+    no_data_ids = set()
+
+    def explore_descriptors(descriptors):
+        for descriptor in descriptors:
+            if descriptor.get("__typename") in [
+                "HeaderSectionChampDescriptor",
+                "ExplicationChampDescriptor",
+            ] or descriptor.get("type") in ["header_section", "explication"]:
+                no_data_ids.add(descriptor.get("id"))
+
+            # Explorer les descripteurs dans les blocs répétables
+            if (
+                descriptor.get("__typename") == "RepetitionChampDescriptor"
+                and "champDescriptors" in descriptor
+            ):
+                explore_descriptors(descriptor["champDescriptors"])
+
+    active_revision = demarche_schema.get("activeRevision")
+    if active_revision:
+        if "champDescriptors" in active_revision:
+            explore_descriptors(active_revision["champDescriptors"])
+        if "annotationDescriptors" in active_revision:
+            explore_descriptors(active_revision["annotationDescriptors"])
+
+    return no_data_ids
+
+
+def get_clean_schema(demarche: dict[str, Any]) -> dict[str, Any]:
+    """Copie du schéma d'une démarche sans les descripteurs qui ne portent pas
+    de données (titres de section, explications), blocs répétables nettoyés."""
+
+    def filter_descriptors(descriptors: list[dict], context: str = "") -> list[dict]:
+        filtered = []
+        no_data_count = 0
+
+        for descriptor in descriptors:
+            typename = descriptor.get("__typename", "")
+            descriptor_type = descriptor.get("type", "")
+
+            # Filtrer les champs sans données
+            if typename in [
+                "HeaderSectionChampDescriptor",
+                "ExplicationChampDescriptor",
+            ] or descriptor_type in ["header_section", "explication"]:
+                no_data_count += 1
+                continue
+
+            # Traitement spécial pour les blocs répétables
+            if (
+                typename == "RepetitionChampDescriptor"
+                and "champDescriptors" in descriptor
+            ):
+                descriptor["champDescriptors"] = filter_descriptors(
+                    descriptor["champDescriptors"], f"{context}_repetable"
+                )
+
+            filtered.append(descriptor)
+
+        if no_data_count > 0:
+            log_verbose(f"{no_data_count} champs sans données filtrés ({context})")
+
+        return filtered
+
+    # Nettoyer la démarche
+    cleaned_demarche = demarche.copy()
+    active_revision = cleaned_demarche["activeRevision"]
+
+    # Filtrer les descripteurs de champs
+    if "champDescriptors" in active_revision:
+        active_revision["champDescriptors"] = filter_descriptors(
+            active_revision["champDescriptors"], "champs"
+        )
+
+    # Filtrer les descripteurs d'annotations
+    if "annotationDescriptors" in active_revision:
+        active_revision["annotationDescriptors"] = filter_descriptors(
+            active_revision["annotationDescriptors"], "annotations"
+        )
+
+    return cleaned_demarche
 
 
 # --- Helpers privés (module) ---
@@ -720,7 +801,6 @@ def _extract_commune(champ: dict[str, Any]) -> _Extracted | None:
     if departement:
         json_value["departement"] = departement
 
-    # Sous-colonnes, dans l'ordre des colonnes déclarées par schema_utils
     sub_columns = _text_sub_columns(
         champ,
         (

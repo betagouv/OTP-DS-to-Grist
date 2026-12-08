@@ -29,7 +29,7 @@ from grist.utils import (
     GristUnavailableError,
 )
 from sync.filters import build_filters_cache_key
-from sync.sync_result_parser import SYNC_ERRORS_PREFIX
+from utils.log import SYNC_ERRORS_PREFIX
 from sync.sync_manager import (
     SyncManager,
     SyncSeriesAlreadyRunningError,
@@ -905,6 +905,41 @@ class TestSyncManager:
         assert result["success"] is True
         assert result["duration_seconds"] is None
         assert any("SYNC_LOG_VALUES" in message for message in log_calls)
+
+    @patch("sync.sync_manager.SessionLocal")
+    @patch("subprocess.Popen")
+    def test_sync_errors_line_filtered_from_log_callback(
+        self, mock_subprocess, mock_session_local
+    ):
+        """La ligne SYNC_ERRORS alimente les erreurs enregistrées dans
+        sync_logs mais ne doit pas être re-loguée à l'utilisateur via
+        log_callback (comme SYNC_LOG_VALUES)."""
+        mock_subprocess.return_value = create_mock_process(
+            "Dossiers traités avec succès: 10\n"
+            f'{SYNC_ERRORS_PREFIX}{{"dossiers": [], "dossiers_total": 0, '
+            '"general": []}\n'
+        )
+        mock_db = MagicMock()
+        mock_session_local.return_value = mock_db
+
+        config = {
+            "ds_api_token": "test_token",
+            "demarche_number": "12345",
+            "grist_api_key": "test_key",
+            "grist_doc_id": "test_doc",
+        }
+        log_calls = []
+
+        result = self.manager.run_synchronization_task(
+            config,
+            progress_callback=_ignore_progress,
+            log_callback=log_calls.append,
+        )
+
+        assert result["success"] is True
+        assert not any(message.startswith(SYNC_ERRORS_PREFIX) for message in log_calls)
+        # Les lignes ordinaires continuent d'être transmises au client
+        assert any("Dossiers traités avec succès: 10" in m for m in log_calls)
 
     @patch("sync.sync_manager.SessionLocal")
     @patch("subprocess.Popen")
@@ -2185,7 +2220,7 @@ class TestSyncErrors:
 
     def _run(self, capsys, stdout, stderr="", returncode=0, auto=True):
         """Lance une synchro sur un sous-processus simulé ; renvoie les messages
-        d'erreur écrits dans les logs serveur (utils.log.log_sync_errors)."""
+        d'erreur écrits dans les logs serveur (utils.log.log_error_report)."""
         with patch(
             "subprocess.Popen",
             return_value=create_mock_process(stdout, stderr, returncode=returncode),

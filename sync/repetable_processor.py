@@ -130,11 +130,7 @@ def should_skip_field(field, problematic_ids=None):
 
 
 def should_skip_field_unified(field, problematic_ids=None):
-    """
-    Version unifiée du filtrage qui respecte exactement la logique de schema_utils.
-    Cette fonction remplace should_skip_field pour garantir la cohérence.
-    """
-    # Filtrage par typename (même logique que schema_utils)
+    # Filtrage par typename (même logique que grist/tables.py)
     if field.get("__typename") in [
         "HeaderSectionChampDescriptor",
         "ExplicationChampDescriptor",
@@ -143,7 +139,7 @@ def should_skip_field_unified(field, problematic_ids=None):
     ]:
         return True
 
-    # Filtrage par type (même logique que schema_utils)
+    # Filtrage par type (même logique que grist/tables.py)
     if field.get("type") in [
         "header_section",
         "explication",
@@ -151,7 +147,7 @@ def should_skip_field_unified(field, problematic_ids=None):
     ]:
         return True
 
-    # Filtrage par ID problématique (transmission depuis schema_utils)
+    # Filtrage par ID problématique (transmission depuis grist/tables.py)
     if problematic_ids and field.get("champDescriptorId") in problematic_ids:
         return True
 
@@ -448,12 +444,12 @@ def extract_geo_data(geo_area: Dict[str, Any]) -> Dict[str, Any]:
             elif geo_type == "GeometryCollection":
                 # Non pris en charge pour l'instant
                 wkt = None
-                print(f"  Type de géométrie non pris en charge: {geo_type}")
+                log(f"  Type de géométrie non pris en charge: {geo_type}")
 
             geo_data["geo_wkt"] = wkt
 
         except Exception as e:
-            print(f"  Erreur lors de la création du WKT pour le type {geo_type}: {str(e)}")
+            log(f"  Erreur lors de la création du WKT pour le type {geo_type}: {str(e)}")
             geo_data["geo_wkt"] = None
 
     return geo_data
@@ -564,7 +560,6 @@ def process_repetables_batch(
 ):
     """
     Traite les blocs répétables par lot pour plusieurs dossiers.
-    ✅ VERSION ADAPTÉE : Supporte les tables séparées par bloc
 
     Args:
         client: Instance de GristClient
@@ -636,12 +631,11 @@ def process_repetables_batch(
                     log_verbose(f"Bloc '{block_label}' ignoré (pas de table)")
                     continue
 
-                # ✅ MODIFIÉ : Utiliser le dictionnaire pré-chargé
                 if normalized_block not in rows_by_block:
                     rows_by_block[normalized_block] = {
                         "to_update": [],
                         "to_create": [],
-                        "existing_rows": existing_rows_by_block.get(normalized_block, {})  # ✅ Utiliser le cache
+                        "existing_rows": existing_rows_by_block.get(normalized_block, {})
                     }
 
                 # Obtenir les types de colonnes pour ce bloc

@@ -10,6 +10,7 @@ met la table Grist à jour par upsert sur la clé composite
 import time
 
 from dn.client import get_demarche_instructeurs
+from utils.log import log, log_error, log_verbose
 
 # Champs comparés pour décider si un enregistrement existant doit être mis à jour
 COMPARED_FIELDS = [
@@ -20,7 +21,7 @@ COMPARED_FIELDS = [
 ]
 
 
-def sync_instructeurs(client, table_id, demarche_number, log=print, log_error=print):
+def sync_instructeurs(client, table_id, demarche_number):
     """
     Synchronise la table Instructeurs d'une démarche dans Grist.
 
@@ -28,8 +29,6 @@ def sync_instructeurs(client, table_id, demarche_number, log=print, log_error=pr
         client:          Instance GristClient
         table_id:        ID de la table instructeurs
         demarche_number: Numéro de la démarche
-        log:             Fonction de log du processeur principal
-        log_error:       Fonction de log d'erreur
 
     Returns:
         dict: {"total": int, "created": int, "updated": int, "deleted": int}
@@ -55,7 +54,7 @@ def sync_instructeurs(client, table_id, demarche_number, log=print, log_error=pr
     to_delete, to_update, to_create = _diff_records(existing_map, new_map)
 
     operations_count = _apply_records_diff(
-        client, table_id, to_delete, to_update, to_create, log, log_error
+        client, table_id, to_delete, to_update, to_create
     )
 
     if operations_count == 0:
@@ -63,7 +62,7 @@ def sync_instructeurs(client, table_id, demarche_number, log=print, log_error=pr
     else:
         log(f"  Table instructeurs synchronisée ({operations_count} opération(s))")
 
-    log(f"[TIMING] Instructeurs synchronisés en {time.time() - start_time:.1f}s")
+    log_verbose(f"[TIMING] Instructeurs synchronisés en {time.time() - start_time:.1f}s")
 
     result.update(
         {
@@ -141,9 +140,7 @@ def _diff_records(existing_map, new_map):
     return to_delete, to_update, to_create
 
 
-def _apply_records_diff(
-    client, table_id, to_delete, to_update, to_create, log, log_error
-):
+def _apply_records_diff(client, table_id, to_delete, to_update, to_create):
     """Applique les suppressions, mises à jour et créations dans Grist."""
     operations_count = 0
 

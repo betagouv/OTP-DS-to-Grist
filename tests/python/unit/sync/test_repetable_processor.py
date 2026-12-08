@@ -4,7 +4,7 @@ import pytest
 
 from grist.client import GristReadError
 
-from repetable_processor import (
+from sync.repetable_processor import (
     auto_fix_missing_columns_optimized,
     extract_field_value,
     process_repetables_batch,
@@ -241,7 +241,7 @@ class TestProcessRepetablesBatchRecords:
         self.client.post_records.return_value = self._mock_response(201)
         with (
             patch(
-                "repetable_processor.get_existing_repetable_rows",
+                "sync.repetable_processor.get_existing_repetable_rows",
                 return_value={},
             ),
         ):
@@ -291,7 +291,7 @@ class TestProcessRepetablesBatchRecords:
             }
         }
         self.client.post_records.return_value = self._mock_response(201)
-        with patch("repetable_processor.get_existing_repetable_rows", return_value={}):
+        with patch("sync.repetable_processor.get_existing_repetable_rows", return_value={}):
             process_repetables_batch(
                 self.client, [dossier], self._table_ids(), column_types
             )
@@ -308,7 +308,7 @@ class TestProcessRepetablesBatchRecords:
         dossier["champs"][0]["rows"][0]["champs"][0]["label"] = field_label
         self.client.post_records.return_value = self._mock_response(201)
         with patch(
-            "repetable_processor.get_existing_repetable_rows",
+            "sync.repetable_processor.get_existing_repetable_rows",
             return_value={},
         ):
             return process_repetables_batch(
@@ -335,7 +335,7 @@ class TestProcessRepetablesBatchRecords:
         self.client.patch_records.return_value = self._mock_response(200)
         with (
             patch(
-                "repetable_processor.get_existing_repetable_rows",
+                "sync.repetable_processor.get_existing_repetable_rows",
                 return_value=existing_rows,
             ),
         ):
@@ -359,7 +359,7 @@ class TestProcessRepetablesBatchRecords:
         ]
         with (
             patch(
-                "repetable_processor.get_existing_repetable_rows",
+                "sync.repetable_processor.get_existing_repetable_rows",
                 return_value=existing_rows,
             ),
         ):
@@ -380,7 +380,7 @@ class TestProcessRepetablesBatchRecords:
         self.client.post_records.return_value = self._mock_response(500)
         with (
             patch(
-                "repetable_processor.get_existing_repetable_rows",
+                "sync.repetable_processor.get_existing_repetable_rows",
                 return_value={},
             ),
         ):
@@ -396,11 +396,11 @@ class TestProcessRepetablesBatchRecords:
         )
         with (
             patch(
-                "repetable_processor.get_existing_repetable_rows",
+                "sync.repetable_processor.get_existing_repetable_rows",
                 return_value={},
             ),
             patch(
-                "repetable_processor.auto_fix_missing_columns_optimized",
+                "sync.repetable_processor.auto_fix_missing_columns_optimized",
                 return_value=(True, None),
             ) as mock_auto_fix,
         ):
@@ -423,7 +423,7 @@ class TestProcessRepetablesBatchRecords:
         """existing_rows_cache fourni -> pas de GET de la table"""
         self.client.patch_records.return_value = self._mock_response(200)
         with patch(
-            "repetable_processor.get_existing_repetable_rows"
+            "sync.repetable_processor.get_existing_repetable_rows"
         ) as mock_fetch:
             success, errors = process_repetables_batch(
                 self.client,
@@ -444,7 +444,7 @@ class TestProcessRepetablesBatchRecords:
         self.client.post_records.return_value = self._created_response([{"id": 99}])
         shared_cache = {}
         with patch(
-            "repetable_processor.get_existing_repetable_rows"
+            "sync.repetable_processor.get_existing_repetable_rows"
         ) as mock_fetch:
             success, errors = process_repetables_batch(
                 self.client,
@@ -466,7 +466,7 @@ class TestProcessRepetablesBatchRecords:
         self.client.post_records.return_value = self._created_response([])
         shared_cache = {"autre_cle": 1}
         with patch(
-            "repetable_processor.get_existing_repetable_rows",
+            "sync.repetable_processor.get_existing_repetable_rows",
             return_value={"row_1": 77},
         ) as mock_fetch:
             process_repetables_batch(
@@ -487,7 +487,7 @@ class TestProcessRepetablesBatchRecords:
         response = self._mock_response(400)
         response.json.return_value = {"error": "[Sandbox] MemoryError"}
         with patch(
-            "repetable_processor.get_existing_repetable_rows",
+            "sync.repetable_processor.get_existing_repetable_rows",
             side_effect=GristReadError("Demarche_123_maquettes", response),
         ):
             with pytest.raises(GristReadError):
@@ -505,7 +505,7 @@ class TestProcessRepetablesBatchRecords:
         self.client.post_records.return_value = self._created_response([{}])
         shared_cache = {}
         with patch(
-            "repetable_processor.get_existing_repetable_rows",
+            "sync.repetable_processor.get_existing_repetable_rows",
             return_value={},
         ) as mock_fetch:
             process_repetables_batch(
@@ -525,7 +525,7 @@ class TestProcessRepetablesBatchRecords:
         )
         shared_cache = {}
         with patch(
-            "repetable_processor.auto_fix_missing_columns_optimized",
+            "sync.repetable_processor.auto_fix_missing_columns_optimized",
             return_value=(True, self._created_response([{"id": 5}])),
         ):
             success, errors = process_repetables_batch(
@@ -800,7 +800,7 @@ class TestProcessRepetablesBatchPurge:
 
     def test_delete_is_batched(self, monkeypatch):
         """suppressions envoyées par lots de DELETE_BATCH_SIZE"""
-        monkeypatch.setattr("repetable_processor.DELETE_BATCH_SIZE", 2)
+        monkeypatch.setattr("sync.repetable_processor.DELETE_BATCH_SIZE", 2)
         cache = {"maquettes": {f"123:r{i}": i for i in range(5)}}
         self._run([self._dossier([])], cache)
         assert self._deleted("Demarche_123_maquettes") == [[0, 1], [2, 3], [4]]
