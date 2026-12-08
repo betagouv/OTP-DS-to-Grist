@@ -891,7 +891,8 @@ class GristClient:
 
         Un paquet refusé arrête l'envoi et sa réponse est renvoyée telle quelle,
         pour que les replis individuels des appelants restent possibles. Si tous
-        les paquets passent, la réponse renvoyée agrège leurs enregistrements.
+        les paquets passent, la réponse renvoyée agrège leurs enregistrements
+        (liste vide pour un PATCH, que Grist acquitte d'un corps `null`).
         """
         packets = _split_records_by_size(records)
         if len(packets) <= 1:
@@ -912,7 +913,10 @@ class GristClient:
                     f"{response.status_code} - {response.text}"
                 )
                 return response
-            sent_records.extend(response.json().get("records", []))
+            # Grist ne renvoie des enregistrements que pour POST : PATCH répond `null`
+            body = response.json() if response.content else None
+            if isinstance(body, dict):
+                sent_records.extend(body.get("records", []))
 
         return _aggregated_response(sent_records)
 

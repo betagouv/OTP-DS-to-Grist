@@ -40,15 +40,25 @@ def _response(status: int, records=None, text: str = "") -> MagicMock:
     return response
 
 
+def _null_response(status: int = 200) -> MagicMock:
+    """Réponse au corps JSON `null`, comme Grist en renvoie pour PATCH /records."""
+    response = MagicMock()
+    response.status_code = status
+    response.text = "null"
+    response.content = b"null"
+    response.json.return_value = None
+    return response
+
+
 def _post_creates_ids(*args, **kwargs) -> MagicMock:
     """POST simulé : renvoie un id par enregistrement, dans l'ordre envoyé."""
     records = kwargs["json"]["records"]
     return _response(201, [{"id": r["fields"]["dossier_number"]} for r in records])
 
 
-def _patch_returns_ids(*args, **kwargs) -> MagicMock:
-    """PATCH simulé : renvoie un id par enregistrement, dans l'ordre envoyé."""
-    return _response(200, [{"id": r["id"]} for r in kwargs["json"]["records"]])
+def _patch_returns_null(*args, **kwargs) -> MagicMock:
+    """PATCH simulé : Grist acquitte la mise à jour d'un corps JSON `null`."""
+    return _null_response()
 
 
 def _refuses_on_second_call(first: callable, refused: dict) -> callable:
@@ -1132,26 +1142,27 @@ class TestPatchRecords:
         assert result.status_code == 500
 
     def test_large_payload_goes_in_several_requests(self):
-        """corps au-dessus de la limite -> une requête par morceau, réponse agrégée"""
+        """corps au-dessus de la limite -> une requête par morceau, réponse agrégée
+        malgré le corps `null` renvoyé par Grist pour chaque PATCH"""
         records = [{"id": i, "fields": {"texte": "a" * 30_000}} for i in range(60)]
         session = MagicMock()
-        session.patch.side_effect = _patch_returns_ids
+        session.patch.side_effect = _patch_returns_null
         with patch.object(GristClient, "_get_session", return_value=session):
             result = self.client.patch_records("t", records)
         assert session.patch.call_count > 1
         for call in session.patch.call_args_list:
             assert _weight(call.kwargs["json"]) <= GRIST_MAX_BODY_BYTES
         assert result.status_code == 200
-        assert result.json() == {
-            "records": [{"id": record["id"]} for record in records]
-        }
+        assert result.json() == {"records": []}
 
     def test_refused_packet_stops_the_send(self):
         """un morceau refusé -> sa réponse est renvoyée, la suite n'est pas envoyée"""
         records = [{"id": i, "fields": {"texte": "a" * 30_000}} for i in range(60)]
         refused = {"status": 413, "text": "Request body too large"}
         session = MagicMock()
-        session.patch.side_effect = _refuses_on_second_call(_patch_returns_ids, refused)
+        session.patch.side_effect = _refuses_on_second_call(
+            _patch_returns_null, refused
+        )
         with patch.object(GristClient, "_get_session", return_value=session):
             result = self.client.patch_records("t", records)
         assert result.status_code == 413
@@ -1623,7 +1634,7 @@ class TestUpsertMultipleDossiersCache:
         pas de doublon"""
         session = MagicMock()
         session.post.side_effect = _post_creates_ids
-        session.patch.side_effect = _patch_returns_ids
+        session.patch.side_effect = _patch_returns_null
         cache = {}
 
         self._upsert(session, [{"dossier_number": 7, "name": "a"}], cache)
@@ -1639,7 +1650,7 @@ class TestUpsertMultipleDossiersCache:
         session.get.return_value = _response(
             200, [{"id": 5, "fields": {"dossier_number": "1"}}]
         )
-        session.patch.side_effect = _patch_returns_ids
+        session.patch.side_effect = _patch_returns_null
 
         result = self._upsert(session, [{"dossier_number": 1}], None)
 
@@ -1851,7 +1862,7 @@ class TestUpsertMultipleDossiersCache:
         session = MagicMock()
         session.get.return_value = columns_response
         session.post.side_effect = _post_creates_ids
-        session.patch.side_effect = _patch_returns_ids
+        session.patch.side_effect = _patch_returns_null
         return session
 
 
