@@ -52,7 +52,10 @@ def authorize_request(
         return _error_response("Jeton widget invalide", 401)
 
     data = request.get_json(silent=True) or {}
-    otp_config_id = _requested_config_id(request)
+    try:
+        otp_config_id = _requested_config_id(request)
+    except ValueError:
+        return _error_response("otp_config_id invalide ou ambigu", 400)
     try:
         config = (
             config_manager.load_config_by_id(otp_config_id)
@@ -135,20 +138,42 @@ def _is_exempt(request: Request) -> bool:
 
 
 def _requested_config_id(request: Request) -> int | None:
-    """Identifiant de configuration porté par la route, les arguments ou le corps."""
-    view_args = request.view_args or {}
-    if view_args.get("otp_config_id") is not None:
-        return view_args["otp_config_id"]
+    """Identifiant de configuration porté par la route, les arguments ou le corps.
 
-    raw_id = request.args.get("otp_config_id")
-    if raw_id is None:
-        data = request.get_json(silent=True) or {}
-        raw_id = data.get("otp_config_id")
+    Lève ValueError si un identifiant présent n'est pas un entier ou si
+    plusieurs sources en portent un différent : une telle requête ne doit
+    jamais passer sans contrôle d'identité.
+    """
+    raw_ids = [
+        raw_id
+        for raw_id in (
+            (request.view_args or {}).get("otp_config_id"),
+            request.args.get("otp_config_id"),
+            (request.get_json(silent=True) or {}).get("otp_config_id"),
+        )
+        if raw_id is not None
+    ]
+    if not raw_ids:
+        return None
 
     try:
-        return int(raw_id)
-    except (TypeError, ValueError):
-        return None
+        ids = {_as_int(raw_id) for raw_id in raw_ids}
+    except ValueError:
+        raise ValueError("otp_config_id illisible") from None
+    if len(ids) != 1:
+        raise ValueError("otp_config_id divergent entre les sources")
+
+    return ids.pop()
+
+
+def _as_int(raw_id: Any) -> int:
+    """Entier porté par une source d'identifiant ; ValueError si ce n'en est pas un."""
+    if isinstance(raw_id, bool) or not isinstance(raw_id, (int, float, str)):
+        raise ValueError(f"otp_config_id non entier : {raw_id!r}")
+    if isinstance(raw_id, float) and not raw_id.is_integer():
+        raise ValueError(f"otp_config_id non entier : {raw_id!r}")
+
+    return int(raw_id)
 
 
 def _stored_base_url_for_identity(
