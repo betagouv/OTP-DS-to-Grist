@@ -2239,6 +2239,141 @@ class TestWidgetAuth:
         assert validated_base_urls == ["https://grist.example.com/api"]
 
 
+FOREIGN_CONFIG = {
+    "otp_config_id": 42,
+    "ds_api_token": "ds-token-42",
+    "demarche_number": "999",
+    "grist_base_url": "https://grist.example.com/api",
+    "grist_api_key": "grist-key-42",
+    "grist_doc_id": "docTiers",
+    "grist_user_id": "userTiers",
+}
+
+
+class TestWidgetAuthConfigIdBypass:
+    """Régression finding ANSSI n°1 (CWE-639) : divergence de sources sur otp_config_id.
+
+    Tests de régression défensifs (données factices) : le hook d'authentification
+    lit l'identifiant dans la query, la route le relit dans le corps. Un
+    identifiant illisible ou divergent en query ne doit pas désactiver le
+    contrôle d'identité : la requête doit être refusée (400) avant toute
+    exécution, et la configuration tierce (id 42) ne doit jamais être chargée
+    ni utilisée par la route.
+    """
+
+    @staticmethod
+    def _stub_configs(monkeypatch):
+        """load_config_by_id tracé : config 7 = le demandeur, config 42 = un tiers."""
+        load = MagicMock(
+            side_effect=lambda otp_config_id: {
+                7: dict(WIDGET_TEST_CONFIG),
+                42: dict(FOREIGN_CONFIG),
+            }[otp_config_id]
+        )
+        monkeypatch.setattr("app.config_manager.load_config_by_id", load)
+        return load
+
+    @pytest.mark.parametrize("query_id", ["abc", "7"])
+    def test_start_sync_divergent_sources_returns_400(
+        self, client, monkeypatch, query_id
+    ):
+        load = self._stub_configs(monkeypatch)
+        start_sync = MagicMock(return_value="task-42")
+        monkeypatch.setattr("app.sync_manager.start_sync", start_sync)
+
+        response = client.post(
+            f"/api/start-sync?otp_config_id={query_id}",
+            json={"otp_config_id": 42, "force_full_sync": False},
+        )
+
+        assert response.status_code == 400
+        start_sync.assert_not_called()
+        assert call(42) not in load.call_args_list
+
+    @pytest.mark.parametrize("query_id", ["abc", "7"])
+    @patch("app.SessionLocal")
+    def test_schedule_post_divergent_sources_returns_400(
+        self, mock_session, client, monkeypatch, query_id
+    ):
+        self._stub_configs(monkeypatch)
+        mock_db = mock_session.return_value
+        mock_config = (
+            mock_db.query.return_value.filter_by.return_value.first.return_value
+        )
+        mock_config.id = 42
+        mock_config.grist_api_key = "grist-key-42"
+
+        response = client.post(
+            f"/api/schedule?otp_config_id={query_id}", json={"otp_config_id": 42}
+        )
+
+        assert response.status_code == 400
+        mock_db.commit.assert_not_called()
+
+    @pytest.mark.parametrize("query_id", ["abc", "7"])
+    @patch("app.SessionLocal")
+    def test_schedule_delete_divergent_sources_returns_400(
+        self, mock_session, client, monkeypatch, query_id
+    ):
+        self._stub_configs(monkeypatch)
+        mock_db = mock_session.return_value
+        mock_config = (
+            mock_db.query.return_value.filter_by.return_value.first.return_value
+        )
+        mock_config.id = 42
+
+        response = client.delete(
+            f"/api/schedule?otp_config_id={query_id}", json={"otp_config_id": 42}
+        )
+
+        assert response.status_code == 400
+        mock_db.commit.assert_not_called()
+
+    @pytest.mark.parametrize("query_id", ["abc", "7"])
+    @patch("app.require_demarche_access")
+    def test_test_connection_demarches_divergent_sources_returns_400(
+        self, mock_access, client, monkeypatch, query_id
+    ):
+        load = self._stub_configs(monkeypatch)
+        mock_access.return_value = {"number": 999, "title": "Démarche tierce"}
+
+        response = client.post(
+            f"/api/test-connection?otp_config_id={query_id}",
+            json={"type": "demarches", "demarche_number": "999", "otp_config_id": 42},
+        )
+
+        assert response.status_code == 400
+        mock_access.assert_not_called()
+        assert call(42) not in load.call_args_list
+
+    @pytest.mark.parametrize("query_id", ["abc", "7"])
+    @patch("app.check_grist_key")
+    def test_test_connection_grist_divergent_sources_returns_400(
+        self, mock_check, client, monkeypatch, query_id
+    ):
+        load = self._stub_configs(monkeypatch)
+        mock_check.return_value = (True, "ok")
+
+        response = client.post(
+            f"/api/test-connection?otp_config_id={query_id}",
+            json={"type": "grist", "otp_config_id": 42},
+        )
+
+        assert response.status_code == 400
+        mock_check.assert_not_called()
+        assert call(42) not in load.call_args_list
+
+    def test_matching_sources_on_foreign_config_returns_403(self, client, monkeypatch):
+        """Sources identiques sur une config tierce : le hook la charge et refuse (403)."""
+        self._stub_configs(monkeypatch)
+
+        response = client.post(
+            "/api/start-sync?otp_config_id=42", json={"otp_config_id": 42}
+        )
+
+        assert response.status_code == 403
+
+
 class TestGristKeyAccessField:
     """Champ grist_key_access sur GET /api/config (niveau d'accès de la clé)."""
 
