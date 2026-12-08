@@ -27,7 +27,11 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.exceptions import HTTPException, InternalServerError
 
-from api.responses import config_not_found_response, error_response
+from api.responses import (
+    config_not_found_response,
+    error_response,
+    missing_config_response,
+)
 from configuration.config_manager import (
     ConfigIncompleteError,
     ConfigManager,
@@ -61,7 +65,7 @@ from security.ip_blocklist import (
     should_ignore_path,
 )
 from security.ip_blocklist_store import IpBlocklistStore
-from security.widget_auth import authorize_request
+from security.widget_auth import authorize_request, request_authorized_config
 from sync.scheduled_sync import (
     DAILY_SYNC_JOB_ID,
     register_daily_sync_job,
@@ -598,19 +602,21 @@ def api_schedule():
                 }
             )
 
-        data = request.get_json()
-        otp_config_id = data.get("otp_config_id")
-
-        if not otp_config_id:
-            return jsonify(
-                {"success": False, "message": "otp_config_id is required"}
-            ), 400
+        # La configuration visée est celle autorisée par le hook
+        # d'authentification ; l'ID n'est jamais relu depuis le corps.
+        server_config, requested_config_id = request_authorized_config()
+        if server_config is None:
+            return missing_config_response(
+                requested_config_id, "otp_config_id is required"
+            )
 
         # Trouver la configuration
-        otp_config = db.query(OtpConfiguration).filter_by(id=otp_config_id).first()
+        otp_config = (
+            db.query(OtpConfiguration).filter_by(id=requested_config_id).first()
+        )
 
         if not otp_config:
-            return config_not_found_response(otp_config_id)
+            return config_not_found_response(requested_config_id)
 
         if request.method == "POST":
             if not otp_config.grist_api_key:
@@ -667,26 +673,17 @@ def api_test_connection():
     if connection_type == "demarches":
         api_token = data.get("api_token")
         demarche_number = data.get("demarche_number")
-        otp_config_id = data.get("otp_config_id")
 
         if not api_token:
-            if otp_config_id:
-                try:
-                    config = config_manager.load_config_by_id(otp_config_id)
-                except ConfigNotFoundError:
-                    raise
-                except Exception:
-                    logger.error(
-                        f"Configuration introuvable pour otp_config_id={otp_config_id}"
-                    )
-                    return jsonify(
-                        {"success": False, "message": "Configuration introuvable"}
-                    ), 500
-                api_token = config.get("ds_api_token", "")
+            # Repli sur la configuration autorisée par le hook d'authentification
+            config, requested_config_id = request_authorized_config()
+            api_token = (config or {}).get("ds_api_token", "")
+            if not api_token and config is not None:
+                return error_response("Token API non fourni", 400)
             if not api_token:
-                return jsonify(
-                    {"success": False, "message": "Token API non fourni"}
-                ), 400
+                return missing_config_response(
+                    requested_config_id, "Token API non fourni"
+                )
 
         try:
             demarche = require_demarche_access(api_token, demarche_number)
@@ -703,28 +700,21 @@ def api_test_connection():
         api_key = data.get("api_key")
         base_url = data.get("base_url")
         doc_id = data.get("doc_id")
-        otp_config_id = data.get("otp_config_id")
 
         if not api_key:
-            if otp_config_id:
-                try:
-                    config = config_manager.load_config_by_id(otp_config_id)
-                except ConfigNotFoundError:
-                    raise
-                except Exception:
-                    logger.error(
-                        f"Configuration introuvable pour otp_config_id={otp_config_id}"
-                    )
-                    return jsonify(
-                        {"success": False, "message": "Configuration introuvable"}
-                    ), 500
-                api_key = config.get("grist_api_key", "")
-                base_url = base_url or config.get("grist_base_url", "")
-                doc_id = doc_id or config.get("grist_doc_id", "")
+            # Repli sur la configuration autorisée par le hook d'authentification
+            config, requested_config_id = request_authorized_config()
+            api_key = (config or {}).get("grist_api_key", "")
+            base_url = base_url or (config or {}).get("grist_base_url", "")
+            doc_id = doc_id or (config or {}).get("grist_doc_id", "")
+
+            if not api_key and config is not None:
+                return error_response("Clé API Grist non fourni", 400)
+
             if not api_key:
-                return jsonify(
-                    {"success": False, "message": "Clé API Grist non fourni"}
-                ), 400
+                return missing_config_response(
+                    requested_config_id, "Clé API Grist non fourni"
+                )
 
         title = None
         success, message = check_grist_key(base_url, api_key, doc_id)
@@ -825,14 +815,15 @@ def api_sync_log_latest_by_demarche():
 def api_start_sync():
     """API pour démarrer la synchronisation - Version sécurisée"""
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True) or {}
 
-        # Utiliser l'ID de config fourni
-        otp_config_id = data.get("otp_config_id")
-        if not otp_config_id:
-            return jsonify(
-                {"success": False, "message": "ID de configuration requis"}
-            ), 400
+        # La configuration exécutée est celle autorisée par le hook
+        # d'authentification ; l'ID n'est jamais relu depuis le corps.
+        server_config, requested_config_id = request_authorized_config()
+        if server_config is None:
+            return missing_config_response(
+                requested_config_id, "ID de configuration requis"
+            )
         # Synchro complète demandée par l'utilisateur : booléen strict, pour
         # qu'une valeur mal formée ne lance pas une synchro incrémentale
         force_full_sync = data.get("force_full_sync", False)
@@ -840,8 +831,6 @@ def api_start_sync():
             return jsonify(
                 {"success": False, "message": "force_full_sync doit être un booléen"}
             ), 400
-
-        server_config = config_manager.load_config_by_id(otp_config_id)
 
         # Validation simple de la configuration serveur
         missing_fields = missing_sync_fields(server_config)

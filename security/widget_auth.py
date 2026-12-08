@@ -107,6 +107,11 @@ def authorize_request(
     if config is not None and not _config_matches_identity(config, identity):
         return _error_response("Forbidden", 403)
 
+    # Config autorisée pour cette requête : les routes l'utilisent telle quelle,
+    # sans relire d'identifiant depuis le corps.
+    g.authorized_config = config
+    g.requested_config_id = otp_config_id
+
     if identity.get("readOnly") is True:
         return _error_response("Accès éditeur requis", 403)
 
@@ -124,6 +129,16 @@ def authorize_request(
             return _error_response(str(e), 403)
 
     return None
+
+
+def request_authorized_config() -> tuple[dict | None, int | None]:
+    """Configuration autorisée par le hook pour la requête en cours.
+
+    Retourne (config, identifiant demandé) : la config vaut None si aucun
+    identifiant n'était demandé ou si aucune configuration ne correspond ;
+    l'identifiant vaut alors None (400) ou l'identifiant demandé (404).
+    """
+    return g.get("authorized_config"), g.get("requested_config_id")
 
 
 # --- Helpers privés ---

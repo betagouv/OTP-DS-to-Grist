@@ -400,7 +400,9 @@ class TestEndpoints:
         assert response.status_code == 200
         data = json.loads(response.data)
         assert data["success"] is True
-        assert mock_load.call_count == 2
+        # Chargée une seule fois, par le hook d'authentification (la route
+        # réutilise la configuration autorisée)
+        assert mock_load.call_count == 1
         mock_load.assert_called_with(42)
         mock_test.assert_called_once_with("server-token", "123")
 
@@ -1085,7 +1087,9 @@ class TestErrorHandling:
         assert response.status_code == 200
         data = json.loads(response.data)
         assert data["success"] is True
-        assert mock_load.call_count == 2
+        # Chargée une seule fois, par le hook d'authentification (la route
+        # réutilise la configuration autorisée)
+        assert mock_load.call_count == 1
         mock_load.assert_called_with(42)
         mock_test.assert_called_once_with(
             "https://grist.server.com", "server-key", "docA"
@@ -2372,6 +2376,37 @@ class TestWidgetAuthConfigIdBypass:
         )
 
         assert response.status_code == 403
+
+    def test_start_sync_executes_hook_authorized_config(self, client, monkeypatch):
+        """La route exécute la configuration autorisée par le hook, pas celle du corps."""
+        load = self._stub_configs(monkeypatch)
+        start_sync = MagicMock(return_value="task-7")
+        monkeypatch.setattr("app.sync_manager.start_sync", start_sync)
+
+        response = client.post(
+            "/api/start-sync?otp_config_id=7", json={"force_full_sync": False}
+        )
+
+        assert response.status_code == 200
+        start_sync.assert_called_once()
+        assert start_sync.call_args.args[0]["otp_config_id"] == 7
+        assert call(42) not in load.call_args_list
+
+    @patch("app.require_demarche_access")
+    def test_test_connection_uses_hook_authorized_config(
+        self, mock_access, client, monkeypatch
+    ):
+        """Sans token fourni, le test DN utilise le token de la config autorisée."""
+        self._stub_configs(monkeypatch)
+        mock_access.return_value = {"number": 123, "title": "Titre démarche"}
+
+        response = client.post(
+            "/api/test-connection?otp_config_id=7",
+            json={"type": "demarches", "demarche_number": "123"},
+        )
+
+        assert response.status_code == 200
+        mock_access.assert_called_once_with("ds-token", "123")
 
 
 class TestGristKeyAccessField:
