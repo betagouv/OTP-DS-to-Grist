@@ -153,32 +153,22 @@ def _is_exempt(request: Request) -> bool:
 
 
 def _requested_config_id(request: Request) -> int | None:
-    """Identifiant de configuration porté par la route, les arguments ou le corps.
+    """Identifiant de configuration de la requête, porté uniquement par la query.
 
-    Lève ValueError si un identifiant présent n'est pas un entier ou si
-    plusieurs sources en portent un différent : une telle requête ne doit
-    jamais passer sans contrôle d'identité.
+    Lève ValueError si la valeur est illisible ou si un identifiant est aussi
+    présent dans le corps : le corps n'est jamais une source d'identifiant,
+    une telle requête ne doit pas passer sans contrôle d'identité.
     """
-    raw_ids = [
-        raw_id
-        for raw_id in (
-            (request.view_args or {}).get("otp_config_id"),
-            request.args.get("otp_config_id"),
-            (request.get_json(silent=True) or {}).get("otp_config_id"),
-        )
-        if raw_id is not None
-    ]
-    if not raw_ids:
+    data = request.get_json(silent=True) or {}
+    if data.get("otp_config_id") is not None:
+        raise ValueError("otp_config_id présent dans le corps")
+
+    raw_id = request.args.get("otp_config_id")
+
+    if raw_id is None:
         return None
 
-    try:
-        ids = {_as_int(raw_id) for raw_id in raw_ids}
-    except ValueError:
-        raise ValueError("otp_config_id illisible") from None
-    if len(ids) != 1:
-        raise ValueError("otp_config_id divergent entre les sources")
-
-    return ids.pop()
+    return _as_int(raw_id)
 
 
 def _as_int(raw_id: Any) -> int:

@@ -91,6 +91,21 @@ describe('InternalApi', () => {
       expect(result).toEqual({ success: true })
     })
 
+    it('sends otp_config_id in query on edition, not in the body', async () => {
+      globalThis.fetch.mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve({ success: true, otp_config_id: 7 })
+      })
+
+      await api.saveConfig({ otp_config_id: 7, ds_api_token: 'token', demarche_number: '12345' })
+
+      expect(globalThis.fetch).toHaveBeenCalledWith('/api/config?otp_config_id=7', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ds_api_token: 'token', demarche_number: '12345' })
+      })
+    })
+
     it('throws on non-ok response', async () => {
       globalThis.fetch.mockResolvedValue({ ok: false, status: 400 })
 
@@ -99,7 +114,7 @@ describe('InternalApi', () => {
   })
 
   describe('deleteConfig', () => {
-    it('calls DELETE /api/config/:id', async () => {
+    it('calls DELETE /api/config with otp_config_id in query', async () => {
       globalThis.fetch.mockResolvedValue({
         ok: true,
         json: () => Promise.resolve({ success: true })
@@ -107,7 +122,7 @@ describe('InternalApi', () => {
 
       const result = await api.deleteConfig(42)
 
-      expect(globalThis.fetch).toHaveBeenCalledWith('/api/config/42', {
+      expect(globalThis.fetch).toHaveBeenCalledWith('/api/config?otp_config_id=42', {
         method: 'DELETE'
       })
       expect(result).toEqual({ success: true })
@@ -121,7 +136,7 @@ describe('InternalApi', () => {
   })
 
   describe('startSync', () => {
-    it('calls POST /api/start-sync with otp_config_id and returns json', async () => {
+    it('calls POST /api/start-sync with otp_config_id in query and returns json', async () => {
       globalThis.fetch.mockResolvedValue({
         ok: true,
         json: () => Promise.resolve({ success: true, task_id: 'abc' })
@@ -129,10 +144,10 @@ describe('InternalApi', () => {
 
       const result = await api.startSync(7)
 
-      expect(globalThis.fetch).toHaveBeenCalledWith('/api/start-sync', {
+      expect(globalThis.fetch).toHaveBeenCalledWith('/api/start-sync?otp_config_id=7', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ otp_config_id: 7 })
+        body: JSON.stringify({})
       })
       expect(result).toEqual({ success: true, task_id: 'abc' })
     })
@@ -142,10 +157,10 @@ describe('InternalApi', () => {
 
       await api.startSync(7, { forceFullSync: true })
 
-      expect(globalThis.fetch).toHaveBeenCalledWith('/api/start-sync', {
+      expect(globalThis.fetch).toHaveBeenCalledWith('/api/start-sync?otp_config_id=7', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ otp_config_id: 7, force_full_sync: true })
+        body: JSON.stringify({ force_full_sync: true })
       })
     })
 
@@ -216,6 +231,21 @@ describe('InternalApi', () => {
       expect(result).toEqual({ success: true, message: 'OK' })
     })
 
+    it('sends otp_config_id in query, not in the body', async () => {
+      globalThis.fetch.mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve({ success: true, message: 'OK' })
+      })
+
+      await api.testConnection({ type: 'demarches', demarche_number: '123', otp_config_id: 9 })
+
+      expect(globalThis.fetch).toHaveBeenCalledWith('/api/test-connection?otp_config_id=9', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'demarches', demarche_number: '123' })
+      })
+    })
+
     it('throws on non-ok response', async () => {
       globalThis.fetch.mockResolvedValue({ ok: false, status: 502 })
 
@@ -252,10 +282,8 @@ describe('InternalApi', () => {
 
       const result = await api.enableSchedule(10)
 
-      expect(globalThis.fetch).toHaveBeenCalledWith('/api/schedule', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ otp_config_id: 10 })
+      expect(globalThis.fetch).toHaveBeenCalledWith('/api/schedule?otp_config_id=10', {
+        method: 'POST'
       })
       expect(result).toEqual({ success: true })
     })
@@ -276,10 +304,8 @@ describe('InternalApi', () => {
 
       const result = await api.disableSchedule(10)
 
-      expect(globalThis.fetch).toHaveBeenCalledWith('/api/schedule', {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ otp_config_id: 10 })
+      expect(globalThis.fetch).toHaveBeenCalledWith('/api/schedule?otp_config_id=10', {
+        method: 'DELETE'
       })
       expect(result).toEqual({ success: true })
     })

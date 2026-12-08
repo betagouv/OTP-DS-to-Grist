@@ -88,10 +88,10 @@ class TestEndpoints:
         }
         mock_start.return_value = "task_123"
 
-        sync_data = {"otp_config_id": 123, "filters": {}}
+        sync_data = {"filters": {}}
 
         response = client.post(
-            "/api/start-sync",
+            "/api/start-sync?otp_config_id=123",
             data=json.dumps(sync_data),
             content_type="application/json",
         )
@@ -147,9 +147,8 @@ class TestEndpoints:
         mock_load.side_effect = ConfigNotFoundError("Configuration non trouvée (id=999)")
 
         response = client.post(
-            "/api/config",
+            "/api/config?otp_config_id=999",
             json={
-                "otp_config_id": 999,
                 "grist_doc_id": "doc123",
                 "grist_user_id": "user456",
             },
@@ -174,9 +173,8 @@ class TestEndpoints:
         mock_save.side_effect = ConfigNotFoundError("Configuration non trouvée (id=7)")
 
         response = client.post(
-            "/api/config",
+            "/api/config?otp_config_id=7",
             json={
-                "otp_config_id": 7,
                 "ds_api_token": "token123",
                 "demarche_number": "12345",
                 "grist_base_url": "https://grist.test.com/api",
@@ -276,9 +274,8 @@ class TestEndpoints:
         mock_save.return_value = 1
 
         response = client.post(
-            "/api/config",
+            "/api/config?otp_config_id=1",
             json={
-                "otp_config_id": 1,
                 "ds_api_token": "token123",
                 "demarche_number": "12345",
                 "grist_base_url": "https://grist.test.com/api",
@@ -307,9 +304,8 @@ class TestEndpoints:
         )
 
         response = client.post(
-            "/api/config",
+            "/api/config?otp_config_id=1",
             json={
-                "otp_config_id": 1,
                 "ds_api_token": "token123",
                 "demarche_number": "12345",
                 "grist_base_url": "https://grist.numerique.gouv.fr/api",
@@ -386,11 +382,10 @@ class TestEndpoints:
         mock_test.return_value = {"number": 123, "title": "Titre démarche"}
 
         response = client.post(
-            "/api/test-connection",
+            "/api/test-connection?otp_config_id=42",
             data=json.dumps(
                 {
                     "type": "demarches",
-                    "otp_config_id": 42,
                     "demarche_number": "123",
                 }
             ),
@@ -421,12 +416,11 @@ class TestEndpoints:
         mock_test.return_value = {"number": 123, "title": "Titre démarche"}
 
         response = client.post(
-            "/api/test-connection",
+            "/api/test-connection?otp_config_id=42",
             data=json.dumps(
                 {
                     "type": "demarches",
                     "api_token": "explicit-token",
-                    "otp_config_id": 42,
                     "demarche_number": "123",
                 }
             ),
@@ -451,11 +445,10 @@ class TestEndpoints:
         }
 
         response = client.post(
-            "/api/test-connection",
+            "/api/test-connection?otp_config_id=42",
             data=json.dumps(
                 {
                     "type": "demarches",
-                    "otp_config_id": 42,
                     "demarche_number": "123",
                 }
             ),
@@ -637,11 +630,10 @@ class TestEndpoints:
         assert data[0] == [1, "Groupe Instructeur A"]
         assert data[1] == [2, "Groupe Instructeur B"]
 
-        # Vérifie que load_config_by_id a été appelé (authentification puis route),
-        # la garde avec l'identifiant entier et la route avec la valeur du paramètre
-        assert mock_load.call_count == 2
+        # Chargée une seule fois, par le hook d'authentification (la route
+        # réutilise la configuration autorisée)
+        assert mock_load.call_count == 1
         assert mock_load.call_args_list[0].args == (789,)
-        assert mock_load.call_args_list[1].args == ("789",)
 
     @patch.object(ConfigManager, "load_config_by_id")
     def test_api_groups_otp_config_id_not_found(self, mock_load, client):
@@ -669,8 +661,8 @@ class TestEndpoints:
         mock_load.side_effect = ConfigNotFoundError("Configuration non trouvée (id=999)")
 
         response = client.post(
-            "/api/start-sync",
-            data=json.dumps({"otp_config_id": 999, "filters": {}}),
+            "/api/start-sync?otp_config_id=999",
+            data=json.dumps({"filters": {}}),
             content_type="application/json",
         )
 
@@ -694,10 +686,10 @@ class TestEndpoints:
         }
         mock_start.return_value = "task_123"
 
-        sync_data = {"otp_config_id": 123, "filters": {}}
+        sync_data = {"filters": {}}
 
         response = client.post(
-            "/api/start-sync",
+            "/api/start-sync?otp_config_id=123",
             data=json.dumps(sync_data),
             content_type="application/json",
         )
@@ -720,10 +712,10 @@ class TestEndpoints:
             # Champs manquants
         }
 
-        sync_data = {"otp_config_id": 123, "filters": {}}
+        sync_data = {"filters": {}}
 
         response = client.post(
-            "/api/start-sync",
+            "/api/start-sync?otp_config_id=123",
             data=json.dumps(sync_data),
             content_type="application/json",
         )
@@ -736,8 +728,8 @@ class TestEndpoints:
     @pytest.mark.parametrize(
         "sync_data, expected",
         [
-            ({"otp_config_id": 123}, False),
-            ({"otp_config_id": 123, "force_full_sync": True}, True),
+            ({}, False),
+            ({"force_full_sync": True}, True),
         ],
     )
     @patch.object(sync_manager, "start_sync")
@@ -758,7 +750,7 @@ class TestEndpoints:
         mock_start.return_value = "task_123"
 
         response = client.post(
-            "/api/start-sync",
+            "/api/start-sync?otp_config_id=123",
             data=json.dumps(sync_data),
             content_type="application/json",
         )
@@ -773,8 +765,8 @@ class TestEndpoints:
         """Valeur mal formée : refusée plutôt que lue comme une synchro
         incrémentale"""
         response = client.post(
-            "/api/start-sync",
-            data=json.dumps({"otp_config_id": 123, "force_full_sync": "true"}),
+            "/api/start-sync?otp_config_id=123",
+            data=json.dumps({"force_full_sync": "true"}),
             content_type="application/json",
         )
 
@@ -856,7 +848,7 @@ class TestApiConfigResolveGristKey:
         mock_save.return_value = 7
         with patch("app.resolve_grist_api_key") as mock_resolve:
             response = client.post(
-                "/api/config", json=self._payload(otp_config_id=7, grist_api_key="")
+                "/api/config?otp_config_id=7", json=self._payload(grist_api_key="")
             )
 
         assert response.status_code == 200
@@ -986,11 +978,10 @@ class TestErrorHandling:
         mock_load.side_effect = ConfigNotFoundError("Configuration non trouvée (id=999)")
 
         response = client.post(
-            "/api/test-connection",
+            "/api/test-connection?otp_config_id=999",
             data=json.dumps(
                 {
                     "type": "demarches",
-                    "otp_config_id": 999,
                     "demarche_number": "123",
                 }
             ),
@@ -1074,11 +1065,10 @@ class TestErrorHandling:
         mock_test.return_value = {"name": "Doc A", "access": "owners"}
 
         response = client.post(
-            "/api/test-connection",
+            "/api/test-connection?otp_config_id=42",
             data=json.dumps(
                 {
                     "type": "grist",
-                    "otp_config_id": 42,
                 }
             ),
             content_type="application/json",
@@ -1133,14 +1123,13 @@ class TestErrorHandling:
         mock_test.return_value = {"name": "Doc A", "access": "owners"}
 
         response = client.post(
-            "/api/test-connection",
+            "/api/test-connection?otp_config_id=42",
             data=json.dumps(
                 {
                     "type": "grist",
                     "api_key": "explicit-key",
                     "base_url": "https://grist.explicit.com",
                     "doc_id": "explicit-doc",
-                    "otp_config_id": 42,
                 }
             ),
             content_type="application/json",
@@ -1165,11 +1154,10 @@ class TestErrorHandling:
         }
 
         response = client.post(
-            "/api/test-connection",
+            "/api/test-connection?otp_config_id=42",
             data=json.dumps(
                 {
                     "type": "grist",
-                    "otp_config_id": 42,
                 }
             ),
             content_type="application/json",
@@ -1188,11 +1176,10 @@ class TestErrorHandling:
         mock_load.side_effect = ConfigNotFoundError("Configuration non trouvée (id=999)")
 
         response = client.post(
-            "/api/test-connection",
+            "/api/test-connection?otp_config_id=999",
             data=json.dumps(
                 {
                     "type": "grist",
-                    "otp_config_id": 999,
                 }
             ),
             content_type="application/json",
@@ -1216,10 +1203,10 @@ class TestErrorHandling:
             "grist_user_id": "userA",
         }
 
-        sync_data = {"otp_config_id": 123, "filters": {}}
+        sync_data = {"filters": {}}
 
         response = client.post(
-            "/api/start-sync",
+            "/api/start-sync?otp_config_id=123",
             data=json.dumps(sync_data),
             content_type="application/json",
         )
@@ -1243,10 +1230,10 @@ class TestErrorHandling:
             "grist_user_id": "userA",
         }
 
-        sync_data = {"otp_config_id": 123, "filters": {}}
+        sync_data = {"filters": {}}
 
         response = client.post(
-            "/api/start-sync",
+            "/api/start-sync?otp_config_id=123",
             data=json.dumps(sync_data),
             content_type="application/json",
         )
@@ -1275,10 +1262,10 @@ class TestErrorHandling:
             "message": "Erreur lors du traitement",
         }
 
-        sync_data = {"otp_config_id": 123, "filters": {}}
+        sync_data = {"filters": {}}
 
         response = client.post(
-            "/api/start-sync",
+            "/api/start-sync?otp_config_id=123",
             data=json.dumps(sync_data),
             content_type="application/json",
         )
@@ -1324,10 +1311,10 @@ class TestErrorHandling:
         )
         mock_schedule.enabled = False
 
-        data = {"otp_config_id": 1}
+        data = {}
 
         response = client.post(
-            "/api/schedule", data=json.dumps(data), content_type="application/json"
+            "/api/schedule?otp_config_id=1", data=json.dumps(data), content_type="application/json"
         )
         assert response.status_code == 200
 
@@ -1360,10 +1347,10 @@ class TestErrorHandling:
 
         mock_db.query.side_effect = query_side_effect
 
-        data = {"otp_config_id": 1}
+        data = {}
 
         response = client.post(
-            "/api/schedule", data=json.dumps(data), content_type="application/json"
+            "/api/schedule?otp_config_id=1", data=json.dumps(data), content_type="application/json"
         )
         assert response.status_code == 200
 
@@ -1384,10 +1371,10 @@ class TestErrorHandling:
         )
         mock_schedule.enabled = True
 
-        data = {"otp_config_id": 1}
+        data = {}
 
         response = client.delete(
-            "/api/schedule", data=json.dumps(data), content_type="application/json"
+            "/api/schedule?otp_config_id=1", data=json.dumps(data), content_type="application/json"
         )
         assert response.status_code == 200
 
@@ -1405,10 +1392,10 @@ class TestErrorHandling:
         mock_config.id = 1
         mock_config.grist_api_key = None  # Clé Grist manquante
 
-        data = {"otp_config_id": 1}
+        data = {}
 
         response = client.post(
-            "/api/schedule", data=json.dumps(data), content_type="application/json"
+            "/api/schedule?otp_config_id=1", data=json.dumps(data), content_type="application/json"
         )
         assert response.status_code == 403
 
@@ -1422,10 +1409,10 @@ class TestErrorHandling:
         mock_db = mock_session.return_value
         mock_db.query.return_value.filter_by.return_value.first.return_value = None
 
-        data = {"otp_config_id": 999}
+        data = {}
 
         response = client.post(
-            "/api/schedule", data=json.dumps(data), content_type="application/json"
+            "/api/schedule?otp_config_id=999", data=json.dumps(data), content_type="application/json"
         )
         assert response.status_code == 404
 
@@ -1564,7 +1551,7 @@ class TestErrorHandling:
         )
         mock_config.id = 123
 
-        response = client.delete("/api/config/123")
+        response = client.delete("/api/config?otp_config_id=123")
         assert response.status_code == 200
 
         data = json.loads(response.data)
@@ -1579,7 +1566,7 @@ class TestErrorHandling:
         mock_db = mock_session.return_value
         mock_db.query.return_value.filter_by.return_value.first.return_value = None
 
-        response = client.delete("/api/config/999")
+        response = client.delete("/api/config?otp_config_id=999")
         assert response.status_code == 404
 
         data = json.loads(response.data)
@@ -1817,7 +1804,7 @@ class TestWidgetAuth:
     PROTECTED = [
         ("post", "/api/config"),
         ("get", "/api/config"),
-        ("delete", "/api/config/7"),
+        ("delete", "/api/config?otp_config_id=7"),
         ("post", "/api/schedule"),
         ("delete", "/api/schedule"),
         ("get", "/api/schedule?otp_config_id=7"),
@@ -1862,27 +1849,27 @@ class TestWidgetAuth:
     def test_other_user_on_existing_config_returns_403(self, client, monkeypatch):
         self._stub_owned_config(monkeypatch, WIDGET_TEST_CONFIG)
         client.identity = {"userId": "userB", "docId": "docA", "readOnly": False}
-        response = client.post("/api/schedule", json={"otp_config_id": 7})
+        response = client.post("/api/schedule?otp_config_id=7")
         assert response.status_code == 403
 
     def test_other_document_on_existing_config_returns_403(self, client, monkeypatch):
         self._stub_owned_config(monkeypatch, WIDGET_TEST_CONFIG)
         client.identity = {"userId": "userA", "docId": "docB", "readOnly": False}
-        response = client.post("/api/schedule", json={"otp_config_id": 7})
+        response = client.post("/api/schedule?otp_config_id=7")
         assert response.status_code == 403
 
     def test_other_user_cannot_delete_config_returns_403(self, client, monkeypatch):
         self._stub_owned_config(monkeypatch, WIDGET_TEST_CONFIG)
         client.identity = {"userId": "userB", "docId": "docA", "readOnly": False}
-        response = client.delete("/api/config/7")
+        response = client.delete("/api/config?otp_config_id=7")
         assert response.status_code == 403
 
     def test_other_user_cannot_update_config_returns_403(self, client, monkeypatch):
         self._stub_owned_config(monkeypatch, WIDGET_TEST_CONFIG)
         client.identity = {"userId": "userB", "docId": "docA", "readOnly": False}
         response = client.post(
-            "/api/config",
-            json={"otp_config_id": 7, "grist_base_url": "https://grist.example.com/api"},
+            "/api/config?otp_config_id=7",
+            json={"grist_base_url": "https://grist.example.com/api"},
         )
         assert response.status_code == 403
 
@@ -1892,14 +1879,14 @@ class TestWidgetAuth:
             "app.sync_manager.start_sync",
             lambda config, auto=False, force_full_sync=False: "task-1",
         )
-        response = client.post("/api/start-sync", json={"otp_config_id": 7})
+        response = client.post("/api/start-sync?otp_config_id=7")
         assert response.status_code == 200
         assert response.get_json()["success"] is True
 
     def test_readonly_token_rejected_on_write_returns_403(self, client, monkeypatch):
         self._stub_owned_config(monkeypatch, WIDGET_TEST_CONFIG)
         client.identity = {"userId": "userA", "docId": "docA", "readOnly": True}
-        response = client.delete("/api/config/7")
+        response = client.delete("/api/config?otp_config_id=7")
         assert response.status_code == 403
 
     def test_readonly_token_rejected_on_read_returns_403(self, client, monkeypatch):
@@ -1998,8 +1985,8 @@ class TestWidgetAuth:
         save_config = MagicMock(return_value=True)
         monkeypatch.setattr("app.config_manager.save_config", save_config)
         response = client.post(
-            "/api/config",
-            json={"otp_config_id": 1, "grist_api_key": "some-key"},
+            "/api/config?otp_config_id=1",
+            json={"grist_api_key": "some-key"},
         )
         assert response.status_code == 403
         assert "propriétaire" in json.loads(response.data)["message"]
@@ -2021,8 +2008,8 @@ class TestWidgetAuth:
             "app.config_manager.save_config", lambda config, grist_user_email=None: True
         )
         response = client.post(
-            "/api/config",
-            json={"otp_config_id": 1, "grist_api_key": "sa-key"},
+            "/api/config?otp_config_id=1",
+            json={"grist_api_key": "sa-key"},
         )
         assert response.status_code == 200
 
@@ -2110,7 +2097,7 @@ class TestWidgetAuth:
 
         monkeypatch.setattr("app.config_manager.load_config_by_id", missing)
 
-        response = client.delete("/api/config/999")
+        response = client.delete("/api/config?otp_config_id=999")
 
         assert response.status_code == 404
 
@@ -2367,15 +2354,15 @@ class TestWidgetAuthConfigIdBypass:
         mock_check.assert_not_called()
         assert call(42) not in load.call_args_list
 
-    def test_matching_sources_on_foreign_config_returns_403(self, client, monkeypatch):
-        """Sources identiques sur une config tierce : le hook la charge et refuse (403)."""
+    def test_config_id_in_body_returns_400(self, client, monkeypatch):
+        """Le corps n'est jamais une source d'identifiant : 400, même avec un ID en query."""
         self._stub_configs(monkeypatch)
 
         response = client.post(
             "/api/start-sync?otp_config_id=42", json={"otp_config_id": 42}
         )
 
-        assert response.status_code == 403
+        assert response.status_code == 400
 
     def test_start_sync_executes_hook_authorized_config(self, client, monkeypatch):
         """La route exécute la configuration autorisée par le hook, pas celle du corps."""

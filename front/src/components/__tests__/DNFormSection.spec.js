@@ -226,13 +226,12 @@ describe('DN form section', () => {
     await numberInput.setValue('12345')
     await flushPromises()
 
-    expect(mockFetch).toHaveBeenCalledWith('/api/test-connection', {
+    expect(mockFetch).toHaveBeenCalledWith('/api/test-connection?otp_config_id=42', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         type: 'demarches',
-        demarche_number: '12345',
-        otp_config_id: 42
+        demarche_number: '12345'
       })
     })
   })
@@ -306,13 +305,12 @@ describe('DN form section', () => {
 
     await flushPromises()
 
-    expect(mockFetch).toHaveBeenCalledWith('/api/test-connection', {
+    expect(mockFetch).toHaveBeenCalledWith('/api/test-connection?otp_config_id=42', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         type: 'demarches',
-        demarche_number: DEMARCHE_NUMBER,
-        otp_config_id: 42
+        demarche_number: DEMARCHE_NUMBER
       })
     })
 

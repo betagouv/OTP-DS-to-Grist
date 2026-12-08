@@ -331,7 +331,7 @@ describe('Auto-save scenario: DN filled before Grist', () => {
       if (String(url).includes('/api/test-connection')) return respond({ success: true, title: 'Démarche test' })
       if (String(url).includes('/api/groups')) return respond([])
       if (String(url).includes('/api/schedule')) return respond({ success: true, enabled: false })
-      if (url === '/api/config' && method === 'POST') return respond({ success: true, otp_config_id: 1 })
+      if (String(url).startsWith('/api/config') && method === 'POST') return respond({ success: true, otp_config_id: 1 })
       if (String(url).startsWith('/api/config')) {
         configLoads += 1
 
@@ -534,7 +534,7 @@ describe('Save with existing config (UPDATE)', () => {
     consoleSpy.mockRestore()
   })
 
-  it('includes otp_config_id in POST body when updating', async () => {
+  it('sends otp_config_id in query when updating, not in the POST body', async () => {
     globalThis.fetch.mockReset()
     globalThis.fetch.mockResolvedValue({
       ok: true,
@@ -559,7 +559,7 @@ describe('Save with existing config (UPDATE)', () => {
     wrapper.getComponent(DNFormSection).vm.$emit('save', 0)
     await wrapper.vm.$nextTick()
 
-    expect(globalThis.fetch).toHaveBeenCalledWith('/api/config', {
+    expect(globalThis.fetch).toHaveBeenCalledWith('/api/config?otp_config_id=1', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -568,8 +568,7 @@ describe('Save with existing config (UPDATE)', () => {
         grist_base_url: 'https://grist.example.com',
         grist_api_key: 'grist-token',
         filter_date_start: '2023-06-01',
-        filter_date_end: '2023-06-30',
-        otp_config_id: 1
+        filter_date_end: '2023-06-30'
       })
     })
   })
@@ -598,15 +597,13 @@ describe('Save with existing config (UPDATE)', () => {
     await wrapper.vm.$nextTick()
 
     expect(fetchMock).toHaveBeenCalledTimes(3)
-    expect(fetchMock).toHaveBeenNthCalledWith(1, '/api/config', {
+    expect(fetchMock).toHaveBeenNthCalledWith(1, '/api/config?otp_config_id=1', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: expect.any(String)
     })
-    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/schedule', {
-      method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ otp_config_id: 1 })
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/schedule?otp_config_id=1', {
+      method: 'DELETE'
     })
     expect(fetchMock).toHaveBeenNthCalledWith(
       3,
@@ -636,10 +633,8 @@ describe('Save with existing config (UPDATE)', () => {
     await new Promise(process.nextTick)
     await wrapper.vm.$nextTick()
 
-    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/schedule', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ otp_config_id: 1 })
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/schedule?otp_config_id=1', {
+      method: 'POST'
     })
     expect(wrapper.vm.actionErrors[0]).toBeNull()
   })
@@ -833,15 +828,14 @@ describe('Multi-section save', () => {
     dnSections[0].vm.$emit('save', 0)
     await wrapper.vm.$nextTick()
 
-    expect(mockFetch).toHaveBeenCalledWith('/api/config', {
+    expect(mockFetch).toHaveBeenCalledWith('/api/config?otp_config_id=2', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         ds_api_token: 'dn-token-2',
         demarche_number: '22222',
         grist_base_url: 'https://grist.example.com',
-        grist_api_key: 'grist-token',
-        otp_config_id: 2
+        grist_api_key: 'grist-token'
       })
     })
   })
@@ -872,7 +866,8 @@ describe('Multi-section save', () => {
     const body = JSON.parse(mockFetch.mock.calls[0][1].body)
     expect(body.ds_api_token).toBe('token-aaa')
     expect(body.demarche_number).toBe('11111')
-    expect(body.otp_config_id).toBe(1)
+    expect(body.otp_config_id).toBeUndefined()
+    expect(String(mockFetch.mock.calls[0][0])).toContain('otp_config_id=1')
   })
 
   it('clears only the error of the section being saved', async () => {
@@ -1015,7 +1010,7 @@ describe('Delete action', () => {
     await wrapper.vm.$nextTick()
 
     expect(globalThis.confirm).toHaveBeenCalled()
-    expect(globalThis.fetch).toHaveBeenCalledWith('/api/config/1', {
+    expect(globalThis.fetch).toHaveBeenCalledWith('/api/config?otp_config_id=1', {
       method: 'DELETE'
     })
   })
@@ -1142,10 +1137,10 @@ describe('Sync action', () => {
     await new Promise(process.nextTick)
     await wrapper.vm.$nextTick()
 
-    expect(globalThis.fetch).toHaveBeenCalledWith('/api/start-sync', {
+    expect(globalThis.fetch).toHaveBeenCalledWith('/api/start-sync?otp_config_id=1', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ otp_config_id: 1 })
+      body: JSON.stringify({})
     })
   })
 
@@ -1157,10 +1152,10 @@ describe('Sync action', () => {
     await new Promise(process.nextTick)
     await wrapper.vm.$nextTick()
 
-    expect(globalThis.fetch).toHaveBeenCalledWith('/api/start-sync', {
+    expect(globalThis.fetch).toHaveBeenCalledWith('/api/start-sync?otp_config_id=1', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ otp_config_id: 1, force_full_sync: true })
+      body: JSON.stringify({ force_full_sync: true })
     })
   })
 

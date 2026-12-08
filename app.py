@@ -455,10 +455,11 @@ def api_config():
             grist_doc_id = submitted_config.get("grist_doc_id")
             grist_api_key = submitted_config.get("grist_api_key")
             grist_base_url = submitted_config.get("grist_base_url")
-            otp_config_id = submitted_config.get("otp_config_id")
+            # En édition, l'identifiant vient de la query, jamais du corps
+            _, otp_config_id = request_authorized_config()
 
             existing_config = None
-            if otp_config_id:
+            if otp_config_id is not None:
                 # Édition : charger la config existante pour vérifier son appartenance
                 existing_config = config_manager.load_config_by_id(otp_config_id)
 
@@ -531,23 +532,29 @@ def api_config():
             ), 500
 
 
-@app.route("/api/config/<int:otp_config_id>", methods=["DELETE"])
-def api_delete_config(otp_config_id):
+@app.route("/api/config", methods=["DELETE"])
+def api_delete_config():
     """API pour supprimer une configuration"""
     db = SessionLocal()
 
+    _, requested_config_id = request_authorized_config()
+    if requested_config_id is None:
+        return missing_config_response(None, "otp_config_id is required")
+
     try:
         # Trouver la configuration
-        otp_config = db.query(OtpConfiguration).filter_by(id=otp_config_id).first()
+        otp_config = (
+            db.query(OtpConfiguration).filter_by(id=requested_config_id).first()
+        )
 
         if not otp_config:
-            return config_not_found_response(otp_config_id)
+            return config_not_found_response(requested_config_id)
 
         # Supprimer la configuration (les FK sont gérées automatiquement)
         db.delete(otp_config)
         db.commit()
 
-        logger.info(f"Configuration supprimée: {otp_config_id}")
+        logger.info(f"Configuration supprimée: {requested_config_id}")
         return jsonify(
             {"success": True, "message": "Configuration supprimée avec succès"}
         )
@@ -555,7 +562,7 @@ def api_delete_config(otp_config_id):
     except Exception as e:
         db.rollback()
         logger.error(
-            f"Erreur lors de la suppression de la configuration {otp_config_id}: {str(e)}"
+            f"Erreur lors de la suppression de la configuration {requested_config_id}: {str(e)}"
         )
         return jsonify(
             {"success": False, "message": "Erreur interne lors de la suppression"}
@@ -571,17 +578,19 @@ def api_schedule():
 
     try:
         if request.method == "GET":
-            otp_config_id = request.args.get("otp_config_id")
-            if not otp_config_id:
+            _, requested_config_id = request_authorized_config()
+            if requested_config_id is None:
                 return jsonify(
                     {"success": False, "message": "otp_config_id is required"}
                 ), 400
 
             # Trouver la configuration
-            otp_config = db.query(OtpConfiguration).filter_by(id=otp_config_id).first()
+            otp_config = (
+                db.query(OtpConfiguration).filter_by(id=requested_config_id).first()
+            )
 
             if not otp_config:
-                return config_not_found_response(otp_config_id)
+                return config_not_found_response(requested_config_id)
 
             # Vérifier si le planning existe et est activé
             schedule = (
@@ -730,17 +739,14 @@ def api_test_connection():
 def api_groups():
     """API pour récupérer les groupes instructeurs"""
     try:
-        otp_config_id = request.args.get("otp_config_id")
-        if not otp_config_id:
-            return error_response("otp_config_id requis", 400)
+        config, requested_config_id = request_authorized_config()
+        if config is None:
+            return missing_config_response(requested_config_id, "otp_config_id requis")
 
-        config = config_manager.load_config_by_id(otp_config_id)
         groups = get_groups(config["ds_api_token"], config["demarche_number"])
 
         return jsonify(groups)
 
-    except ConfigNotFoundError:
-        raise
     except Exception as e:
         logger.error(f"Erreur lors de la récupération des groupes : {str(e)}")
         return error_response(

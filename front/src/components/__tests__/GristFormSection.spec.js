@@ -133,15 +133,14 @@ describe('Grist form section', () => {
     })
     await flushPromises()
 
-    expect(mockFetch).toHaveBeenCalledWith('/api/test-connection', {
+    expect(mockFetch).toHaveBeenCalledWith('/api/test-connection?otp_config_id=42', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         type: 'grist',
         base_url: 'https://grist.example.com',
         api_key: '',
-        doc_id: 'doc-xyz789',
-        otp_config_id: 42
+        doc_id: 'doc-xyz789'
       })
     })
 
@@ -310,12 +309,12 @@ describe('Grist form section', () => {
     expect(wrapper.vm.baseUrl).toBe('https://grist.example.com')
     expect(wrapper.vm.activeAccordion).toBe(-1)
     expect(mockFetch).toHaveBeenCalledTimes(1)
+    expect(String(mockFetch.mock.calls[0][0])).toContain('/api/test-connection?otp_config_id=42')
     expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toEqual({
       type: 'grist',
       base_url: 'https://grist.example.com',
       api_key: '',
-      doc_id: 'doc-xyz789',
-      otp_config_id: 42
+      doc_id: 'doc-xyz789'
     })
   })
 
