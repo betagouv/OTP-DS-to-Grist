@@ -4,7 +4,7 @@ Toute exception de ce domaine hérite d'`OTPDNException` ; les erreurs reçues
 du service DN héritent aussi d'`OTPExternalAPIError`.
 """
 
-from utils.exceptions import OTPException, OTPExternalAPIError
+from utils.exceptions import OTPException, OTPExternalAPIError, OTPValueError
 
 
 class OTPDNException(OTPException):
@@ -29,3 +29,7 @@ class DnGraphQLError(OTPDNException, OTPExternalAPIError):
     def __init__(self, messages: list[str]):
         self.messages = messages
         super().__init__(f"GraphQL errors: {', '.join(messages)}")
+
+
+class DnTokenNotConfiguredError(OTPDNException, OTPValueError):
+    """Le token d'API DN n'est pas configuré."""

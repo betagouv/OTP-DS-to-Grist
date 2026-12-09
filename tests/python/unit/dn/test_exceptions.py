@@ -7,9 +7,10 @@ from dn.exceptions import (
     DemarcheAccessError,
     DemarcheNoAccessError,
     DnGraphQLError,
+    DnTokenNotConfiguredError,
     DnUnavailableError,
 )
-from utils.exceptions import OTPException, OTPExternalAPIError
+from utils.exceptions import OTPException, OTPExternalAPIError, OTPValueError
 
 
 class TestHierarchy:
@@ -27,6 +28,11 @@ class TestHierarchy:
     def test_external_api_errors_inherit_from_otp_external_api_error(self):
         for cls in (DemarcheAccessError, DnGraphQLError):
             assert issubclass(cls, OTPExternalAPIError)
+
+    def test_token_not_configured_keeps_value_error_contract(self):
+        assert issubclass(DnTokenNotConfiguredError, OTPDNException)
+        assert issubclass(DnTokenNotConfiguredError, OTPValueError)
+        assert issubclass(DnTokenNotConfiguredError, ValueError)
 
 
 class TestCatch:
