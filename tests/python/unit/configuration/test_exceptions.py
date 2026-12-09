@@ -4,19 +4,33 @@ import pytest
 
 from configuration.exceptions import (
     OTPConfigurationException,
+    ConfigEncryptionError,
+    ConfigEnvMissingError,
     ConfigIncompleteError,
     ConfigNotFoundError,
+    ConfigPersistenceError,
 )
-from utils.exceptions import OTPException
+from utils.exceptions import OTPException, OTPValueError
 
 
 class TestHierarchy:
     """Les exceptions configuration héritent d'`OTPConfigurationException`."""
 
     def test_domain_classes_inherit_from_domain_root(self):
-        for cls in (ConfigNotFoundError, ConfigIncompleteError):
+        for cls in (
+            ConfigNotFoundError,
+            ConfigIncompleteError,
+            ConfigEnvMissingError,
+            ConfigEncryptionError,
+            ConfigPersistenceError,
+        ):
             assert issubclass(cls, OTPConfigurationException)
             assert issubclass(cls, OTPException)
+
+    def test_value_errors_keep_value_error_contract(self):
+        for cls in (ConfigEnvMissingError, ConfigEncryptionError):
+            assert issubclass(cls, OTPValueError)
+            assert issubclass(cls, ValueError)
 
 
 class TestCatch:

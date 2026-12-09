@@ -24,6 +24,7 @@ from grist.tables import (
     DELETION_STATE_DEFINITIVE,
     DELETION_STATE_TRASH,
 )
+from sync.exceptions import SyncTaskError
 from sync.incremental import ISO_DATE_FORMAT
 from utils.log import log
 
@@ -133,7 +134,7 @@ def _mark_deleted_in_grist(
 
     # Échec signalé à l'appelant : le repère `deleted_since` ne doit pas avancer,
     # sinon ces suppressions ne seraient jamais redemandées à DN.
-    raise RuntimeError(
+    raise SyncTaskError(
         f"PATCH Grist en échec ({len(records)} dossiers à marquer supprimés) : "
         f"{response.status_code} - {response.text}"
     )

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Synchronisation de la table Instructeurs (niveau démarche).
 
@@ -10,6 +9,7 @@ met la table Grist à jour par upsert sur la clé composite
 import time
 
 from dn.client import get_demarche_instructeurs
+from sync.exceptions import SyncTaskError
 from utils.log import log, log_error, log_verbose
 
 # Champs comparés pour décider si un enregistrement existant doit être mis à jour
@@ -95,7 +95,7 @@ def _fetch_existing_records(client, table_id):
     response = client.get_records(table_id)
 
     if response.status_code != 200:
-        raise RuntimeError(
+        raise SyncTaskError(
             f"Lecture de la table {table_id} impossible : "
             f"{response.status_code} - {response.text}"
         )

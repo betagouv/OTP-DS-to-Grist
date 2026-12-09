@@ -1,5 +1,7 @@
 import os
 
+from sync.exceptions import SyncEnvConfigError
+
 
 def build_environment(config: dict) -> dict:
     """
@@ -22,7 +24,7 @@ def build_environment(config: dict) -> dict:
     missing_keys = [key for key in required_keys if key not in config]
 
     if missing_keys:
-        raise ValueError(f"Clés manquantes dans la config: {missing_keys}")
+        raise SyncEnvConfigError(f"Clés manquantes dans la config: {missing_keys}")
 
     env["DATE_DEPOT_DEBUT"] = config.get("filter_date_start", "")
     env["DATE_DEPOT_FIN"] = config.get("filter_date_end", "")

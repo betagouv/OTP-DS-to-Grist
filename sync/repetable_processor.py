@@ -9,7 +9,7 @@ from typing import Dict, Any, Tuple, Optional
 
 from dn.extract import iter_pj_ocr_columns
 from grist.client import GristClient
-from grist.exceptions import GristReadError
+from grist.exceptions import GristDocumentIdMissingError, GristReadError
 from grist.formatter import format_value, normalize_dossier_number
 from grist.utils import normalize_column_name
 from utils.log import log, log_verbose, log_error
@@ -480,7 +480,7 @@ def get_existing_repetable_rows(client: GristClient, table_id: str) -> dict[str,
     toutes les lignes du bloc et désactiverait la purge sans le dire.
     """
     if not client.doc_id:
-        raise ValueError("Document ID is required")
+        raise GristDocumentIdMissingError("Document ID is required")
 
     log_verbose(f"Récupération de tous les enregistrements de la table {table_id}")
     response = client.get_records(table_id)
