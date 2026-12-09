@@ -4,17 +4,20 @@ from unittest.mock import MagicMock, patch
 import pytest
 import requests
 
-from grist.base_url import GristBaseUrlNotAllowedError
+from grist.exceptions import (
+    GristBaseUrlNotAllowedError,
+    GristKeyInsufficientAccessError,
+    GristKeyNoAccessError,
+    ServiceAccountsNotEnabledError,
+)
 from grist.service_account import (
     ResolvedGristKey,
-    ServiceAccountsNotEnabledError,
     check_grist_key,
     is_service_account_email,
     resolve_grist_api_key,
     service_account_expires_at,
     service_accounts_usable,
 )
-from grist.utils import GristKeyInsufficientAccessError, GristKeyNoAccessError
 
 
 class TestIsServiceAccountEmail:

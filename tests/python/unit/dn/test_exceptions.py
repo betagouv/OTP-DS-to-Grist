@@ -2,13 +2,13 @@
 
 import pytest
 
-from dn.client import (  # ré-export : les imports historiques restent valides
+from dn.exceptions import (
+    OTPDNException,
     DemarcheAccessError,
     DemarcheNoAccessError,
     DnGraphQLError,
     DnUnavailableError,
 )
-from dn.exceptions import OTPDNException
 from utils.exceptions import OTPException, OTPExternalAPIError
 
 

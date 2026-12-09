@@ -6,7 +6,7 @@ from configuration.config_manager import (
     ConfigManager,
     ConfigNotFoundError,
 )
-from grist.base_url import GristBaseUrlImmutableError, GristBaseUrlNotAllowedError
+from grist.exceptions import GristBaseUrlImmutableError, GristBaseUrlNotAllowedError
 
 
 class TestConfigManager:

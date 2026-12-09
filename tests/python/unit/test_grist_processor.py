@@ -2,7 +2,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from grist.client import GristReadError
+from grist.exceptions import GristReadError
 import grist_processor_working_all as gpa
 from grist_processor_working_all import (
     add_id_columns_based_on_annotations,

@@ -23,7 +23,7 @@ import pytest
 import sync.sync_manager as sync_manager_module
 from database.models import SyncLog
 from dn.exceptions import DemarcheNoAccessError, DnUnavailableError
-from grist.utils import (
+from grist.exceptions import (
     GristKeyInsufficientAccessError,
     GristKeyNoAccessError,
     GristUnavailableError,

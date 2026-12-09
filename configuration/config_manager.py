@@ -2,10 +2,10 @@ import os
 import logging
 from cryptography.fernet import Fernet
 from database.database_manager import DatabaseManager
-from grist.base_url import (
+from grist.base_url import assert_base_url_allowed
+from grist.exceptions import (
     GristBaseUrlImmutableError,
-    GristBaseUrlNotAllowedError,
-    assert_base_url_allowed,
+    GristBaseUrlNotAllowedError
 )
 from grist.client import GristClient
 from grist.service_account import resolve_grist_api_key

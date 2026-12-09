@@ -20,19 +20,12 @@ sous-domaines du suffixe, pas le suffixe lui-même.
 from collections.abc import Iterable
 from urllib.parse import urlsplit
 
+from grist.exceptions import GristBaseUrlNotAllowedError
 from utils.constants import GRIST_BASE_URL_WHITELIST
 
 # Préfixe d'une entrée joker : « *.suffixe » couvre tous les sous-domaines de
 # « suffixe ».
 WILDCARD_PREFIX = "*."
-
-
-class GristBaseUrlNotAllowedError(ValueError):
-    """L'URL de base Grist ne désigne pas une instance autorisée."""
-
-
-class GristBaseUrlImmutableError(ValueError):
-    """Tentative de modification de l'URL de base d'une configuration."""
 
 
 def normalize_base_url(url: str | None) -> str:

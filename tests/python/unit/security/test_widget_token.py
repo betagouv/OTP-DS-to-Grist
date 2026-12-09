@@ -6,7 +6,7 @@ import pytest
 import requests
 
 import grist.base_url
-from grist.base_url import GristBaseUrlNotAllowedError
+from grist.exceptions import GristBaseUrlNotAllowedError
 from security.widget_token import (
     WidgetTokenInvalidError,
     WidgetTokenUnavailableError,

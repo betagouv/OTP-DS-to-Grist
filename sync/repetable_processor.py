@@ -8,7 +8,8 @@ from datetime import datetime
 from typing import Dict, Any, Tuple, Optional
 
 from dn.extract import iter_pj_ocr_columns
-from grist.client import GristClient, GristReadError
+from grist.client import GristClient
+from grist.exceptions import GristReadError
 from grist.formatter import format_value, normalize_dossier_number
 from grist.utils import normalize_column_name
 from utils.log import log, log_verbose, log_error

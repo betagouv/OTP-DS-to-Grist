@@ -13,10 +13,10 @@ from dotenv import load_dotenv
 
 from grist.client import (
     GristClient,
-    GristReadError,
     UpsertResult,
     extract_dossier_numbers,
 )
+from grist.exceptions import GristReadError
 from grist.column_cache import ColumnCache
 from grist.columns import hide_columns_with_id
 from grist.formatter import format_value
