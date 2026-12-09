@@ -15,6 +15,8 @@ from dataclasses import dataclass
 
 from sqlalchemy import make_url
 
+from tools.exceptions import ScalingoError
+
 SCALINGO_EXECUTABLE = "scalingo"
 
 INSTANCE_NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]*$")
@@ -25,10 +27,6 @@ DATABASE_URL_VARIABLE = "SCALINGO_POSTGRESQL_URL"
 TUNNEL_HOST = "127.0.0.1"
 TUNNEL_READY_TIMEOUT_SECONDS = 30.0
 TUNNEL_STOP_TIMEOUT_SECONDS = 5.0
-
-
-class ScalingoError(Exception):
-    """Instance mal configurée ou commande Scalingo en échec."""
 
 
 @dataclass(frozen=True)
