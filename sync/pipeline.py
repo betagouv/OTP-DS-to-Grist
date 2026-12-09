@@ -1,0 +1,925 @@
+"""Pipeline de synchronisation d'une démarche DN vers Grist.
+
+Orchestration page par page exécutée par le sous-processus de synchro
+(`grist_processor_working_all.py`) : schéma, tables, upserts par lot, blocs
+répétables, avis, tâches de niveau démarche et bilan de fin de run.
+"""
+
+import concurrent.futures
+import gc
+import json as json_module
+import time
+import traceback
+from collections.abc import Callable
+from datetime import datetime, timezone
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from grist.client import GristClient, extract_dossier_numbers
+from grist.exceptions import GristReadError
+from grist.column_cache import ColumnCache
+from grist.columns import add_id_columns_based_on_annotations, hide_columns_with_id
+from grist.formatter import format_value
+from grist.tables import (
+    create_columns_from_schema,
+    create_avis_table,
+    ensure_sync_table_structure,
+    upsert_avis_records,
+)
+from grist.utils import normalize_column_name
+from dn.client import (
+    PAGE_SIZE_DOSSIERS_MAX,
+    get_clean_demarche_schema,
+    iter_filtered_dossier_pages,
+)
+from dn.extract import dossier_to_flat_data
+from sync.filters import (
+    build_server_filters,
+    filter_dossiers,
+    read_filters_from_env,
+)
+from sync.incremental import dates_from_env, next_dates_to_request
+from sync.repetable_processor import (
+    get_existing_repetable_rows,
+    process_repetables_batch,
+)
+from sync.sync_errors import SyncErrorCollector
+from sync.tasks.deleted_dossiers import check_deleted_dossiers
+from sync.tasks.instructeurs import sync_instructeurs
+from utils.formatter import format_numbers
+from utils.log import (
+    log,
+    log_verbose,
+    log_error,
+    log_progress,
+    log_next_sync_date,
+)
+
+
+def extract_demandeur_data(dossier, demandeur_type):
+    """
+    Extrait les données du demandeur depuis un dossier selon son type
+    """
+    demandeur = dossier.get("demandeur", {})
+    dossier_number = dossier.get("number")
+    usager = dossier.get("usager", {})
+
+    if demandeur_type == "PersonnePhysique":
+        email = demandeur.get("email") or usager.get("email")
+        return {
+            "dossier_number": dossier_number,
+            "type": demandeur_type,
+            "civilite": demandeur.get("civilite"),
+            "nom": demandeur.get("nom"),
+            "prenom": demandeur.get("prenom"),
+            "email": email,
+            #  UNIQUEMENT pour PP
+            "usager_email": usager.get("email", ""),
+            "prenom_mandataire": dossier.get("prenomMandataire", ""),
+            "nom_mandataire": dossier.get("nomMandataire", ""),
+            "depose_par_un_tiers": dossier.get("deposeParUnTiers", False),
+            "connection_usager": dossier.get("connectionUsager"),
+        }
+
+    # PersonneMorale
+
+    # Entreprise nulle côté DN quand ses données n'ont pas pu être récupérées
+    entreprise = demandeur.get("entreprise") or {}
+    association = demandeur.get("association")
+    address = demandeur.get("address", {})
+
+    return {
+        "dossier_number": dossier_number,
+        "type": demandeur_type,
+        #  UNIQUEMENT usager_email pour PM
+        "usager_email": usager.get("email", ""),
+        # Identifiants
+        "siret": demandeur.get("siret"),
+        "siren": entreprise.get("siren"),
+        "siege_social": demandeur.get("siegeSocial"),
+        "naf": demandeur.get("naf"),
+        "libelle_naf": demandeur.get("libelleNaf"),
+        # Entreprise (enrichi SIRENE)
+        "raison_sociale": entreprise.get("raisonSociale"),
+        "nom_commercial": entreprise.get("nomCommercial"),
+        "forme_juridique": entreprise.get("formeJuridique"),
+        "forme_juridique_code": entreprise.get("formeJuridiqueCode"),
+        "capital_social": str(entreprise.get("capitalSocial"))
+        if entreprise.get("capitalSocial") is not None
+        else None,
+        "code_effectif_entreprise": entreprise.get("codeEffectifEntreprise"),
+        "numero_tva_intracommunautaire": entreprise.get("numeroTvaIntracommunautaire"),
+        "date_creation": entreprise.get("dateCreation"),
+        "etat_administratif": entreprise.get("etatAdministratif"),
+        # Association (si applicable)
+        "rna": association.get("rna") if association else None,
+        "titre_association": association.get("titre") if association else None,
+        "objet_association": association.get("objet") if association else None,
+        "date_creation_association": association.get("dateCreation")
+        if association
+        else None,
+        "date_declaration_association": association.get("dateDeclaration")
+        if association
+        else None,
+        "date_publication_association": association.get("datePublication")
+        if association
+        else None,
+        # Adresse enrichie
+        "adresse_label": address.get("label"),
+        "adresse_type": address.get("type"),
+        "street_address": address.get("streetAddress"),
+        "street_number": address.get("streetNumber"),
+        "street_name": address.get("streetName"),
+        "code_postal": address.get("postalCode"),
+        "ville": address.get("cityName"),
+        "code_insee_ville": address.get("cityCode"),
+        "departement": address.get("departmentName"),
+        "code_departement": address.get("departmentCode"),
+        "region": address.get("regionName"),
+        "code_region": address.get("regionCode"),
+        "connection_usager": dossier.get("connectionUsager"),
+    }
+
+
+def run_demarche_level_tasks(
+    client: GristClient,
+    table_ids: dict[str, Any],
+    demarche_number: int,
+    updated_since_cursor: str | None = None,
+    deleted_since_cursor: str | None = None,
+    report_error: Callable[[str], None] = log_error,
+) -> bool:
+    """
+    Opérations de niveau démarche, indépendantes des dossiers effectivement traités.
+
+    Les échecs de ces tâches sont signalés par `report_error` (par défaut
+    `log_error`) : ils ne concernent aucun dossier en particulier.
+
+    À appeler depuis les deux `return` de `process_demarche_for_grist_optimized` :
+    celui de fin de fonction et celui du cas `total_dossiers == 0`. Ajouter un
+    instructeur ou supprimer un dossier ne met à jour aucun dossier au sens
+    d'`updatedSince` : sans le second appel, ces changements ne
+    remonteraient dans Grist que si un dossier avait bougé par ailleurs.
+
+    Chaque tâche est isolée dans son propre try/except : un échec n'empêche pas
+    les suivantes.
+
+    Renvoie True si la vérification des dossiers supprimés a abouti : sinon, le
+    repère `deleted_since` ne doit pas avancer.
+    """
+    # 1. Instructeurs (niveau démarche, à chaque sync)
+    if table_ids.get("instructeurs"):
+        try:
+            sync_instructeurs(
+                client, table_ids["instructeurs"], demarche_number
+            )
+        except Exception as e:
+            report_error(f"Erreur synchronisation instructeurs: {e}")
+
+    # Les labels n'ont pas de tâche dédiée : DN met à jour `dateDerniereModification`
+    # à chaque ajout ou retrait, le chemin principal les récupère via `updatedSince`.
+
+    # 2. Dossiers supprimés (API DN, curseur dédié)
+    deletions_checked = False
+    try:
+        deletion_result = check_deleted_dossiers(
+            client=client,
+            table_id=table_ids["dossiers"],
+            demarche_number=demarche_number,
+            deleted_since=deleted_since_cursor,
+        )
+        deleted_count = (deletion_result or {}).get("newly_marked", 0)
+        log(f"Nombre de dossiers marqués supprimés dans Grist : {deleted_count}")
+        deletions_checked = True
+    except Exception as e:
+        report_error(f"Erreur vérification dossiers supprimés : {e}")
+
+    # 3. Masquage des colonnes _id (toujours en dernier)
+    try:
+        hide_columns_with_id(client)
+    except Exception as e:
+        report_error(f"Erreur lors du masquage des colonnes _id: {e}")
+
+    return deletions_checked
+
+
+
+def process_demarche_for_grist_optimized(
+    client,
+    demarche_number,
+    parallel=True,
+    batch_size=PAGE_SIZE_DOSSIERS_MAX,
+    max_workers=3,
+):
+    """
+    Version optimisée du traitement d'une démarche pour Grist.
+
+    Les dossiers sont récupérés PAGE PAR PAGE (dossiers détaillés) et écrits dans
+    Grist au fur et à mesure : la mémoire reste bornée à une page, quelle que soit
+    la taille de la démarche.
+
+    Args:
+        client: Instance de GristClient
+        demarche_number: Numéro de la démarche
+        parallel: Préparer les dossiers en parallèle si True
+        batch_size: Nombre de dossiers par page, borné par l'API DN à 100
+        max_workers: Nombre maximum de workers pour le traitement parallèle
+
+    Returns:
+        bool: Succès ou échec global
+    """
+    # Première erreur de chaque dossier en échec, dans l'ordre des échecs, et
+    # erreurs sans lien avec un dossier : émises en fin de synchro (SYNC_ERRORS)
+    errors = SyncErrorCollector()
+    fail_dossier = errors.fail_dossier
+    fail_upsert = errors.fail_upsert
+    report_error = errors.report_error
+
+    try:
+        start_time = time.time()
+        sync_start_time = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        # Dossiers écrits ; ceux en échec sur une table en sont retirés à la fin
+        successful_dossiers = set()
+
+        # Initialiser le cache de colonnes
+        column_cache = ColumnCache(client)
+
+        # Vérifier que le document Grist existe
+        try:
+            doc_info = client.get_document_info()
+            doc_name = (
+                doc_info.get("name", client.doc_id)
+                if isinstance(doc_info, dict)
+                else "Document ID " + client.doc_id
+            )
+            log(f"Document Grist trouvé: {doc_name}")
+        except Exception as e:
+            report_error(f"Erreur lors de la vérification du document Grist: {e}")
+            return False
+
+        # Schéma complet de la démarche : un échec fait échouer la synchro
+        log_progress.log(
+            f"Récupération du schéma complet de la démarche {demarche_number}",
+            reset=True,
+        )
+        demarche_schema = get_clean_demarche_schema(demarche_number)
+
+        # Générer les définitions de colonnes à partir du schéma complet
+        column_types, problematic_descriptor_ids = create_columns_from_schema(
+            demarche_schema, demarche_number
+        )
+
+        # Récupérer les indicateurs de présence
+        has_repetable_blocks = column_types.get("has_repetable_blocks", False)
+        has_carto_fields = column_types.get("has_carto_fields", False)
+
+        log("Types de colonnes détectés à partir du schéma:")
+        log(f"  - Colonnes dossiers: {len(column_types['dossier'])}")
+        log(f"  - Colonnes champs: {len(column_types['champs'])}")
+        log(f"  - Colonnes annotations: {len(column_types['annotations'])}")
+        log(
+            f"  - Blocs répétables détectés: {'Oui' if has_repetable_blocks else 'Non'}"
+        )
+        log(
+            f"  - Champs cartographiques détectés: {'Oui' if has_carto_fields else 'Non'}"
+        )
+
+        if has_repetable_blocks and "repetable_rows" in column_types:
+            log_verbose(
+                f"  - Colonnes blocs répétables: {len(column_types['repetable_rows'])}"
+            )
+
+        # Créer ou mettre à jour les tables en préservant les données existantes :
+        # un échec fait échouer la synchro
+        table_ids = ensure_sync_table_structure(client, demarche_number, column_types)
+
+        # Dates à demander à DN, décidées par le processus parent : aucune en
+        # synchronisation complète
+        dates = dates_from_env()
+        updated_since_cursor = dates.modified_dossiers_since
+        deleted_since_cursor = dates.deleted_dossiers_since
+
+        if updated_since_cursor:
+            log(f"updatedSince cursor trouvé: {updated_since_cursor}")
+        else:
+            log("Pas de cursor updatedSince → sync complète")
+
+        # Log des table IDs
+        log("Tables utilisées pour l'importation:")
+        log(f"  Table dossiers: {table_ids['dossiers']}")
+        log(f"  Table champs: {table_ids['champs']}")
+        log(f"  Table annotations: {table_ids.get('annotations')}")
+
+        # Filtres de sélection des dossiers (appliqués page par page, plus bas)
+        filters = read_filters_from_env()
+
+        descriptor_to_column_id = column_types.get("descriptor_to_column_id", {})
+
+        # Fonction pour préparer un seul dossier (DÉFINIE AVANT LA BOUCLE)
+        def prepare_single_dossier(
+            dossier_num, dossier_data, column_types, problematic_descriptor_ids
+        ):
+            """Prépare les records pour un dossier (dossier, champ, annotation)"""
+            try:
+                exclude_repetition = column_types.get("has_repetable_blocks", False)
+                flat_data = dossier_to_flat_data(
+                    dossier_data,
+                    exclude_repetition_champs=exclude_repetition,
+                    problematic_ids=problematic_descriptor_ids,
+                    descriptor_to_column_id=descriptor_to_column_id,
+                )
+
+                # Préparer dossier_record
+                dossier_info = flat_data["dossier"]
+                dossier_record = {}
+                for column in column_types["dossier"]:
+                    field_id = column["id"]
+                    field_type = column["type"]
+
+                    if field_id in dossier_info:
+                        value = dossier_info[field_id]
+                    elif "dossier_" + field_id in dossier_info:
+                        value = dossier_info["dossier_" + field_id]
+                    else:
+                        continue
+
+                    dossier_record[field_id] = format_value(
+                        value,
+                        field_type,
+                        dossier_number=dossier_num,
+                        champ_label=field_id,
+                    )
+
+                if "dossier_number" not in dossier_record:
+                    dossier_record["dossier_number"] = dossier_num
+
+                # Extraire les instructeurs qui suivent ce dossier
+                instructeurs = dossier_data.get("instructeurs", [])
+                emails_instructeurs = [
+                    inst.get("email") for inst in instructeurs if inst.get("email")
+                ]
+                dossier_record["suivi_par"] = (
+                    ", ".join(emails_instructeurs) if emails_instructeurs else None
+                )
+
+                # Préparer champ_record
+                champ_record = {"dossier_number": dossier_num}
+                champ_column_types = {
+                    col["id"]: col.get("type")
+                    or col.get("fields", {}).get("type", "Text")
+                    for col in column_types["champs"]
+                }
+
+                champ_ids = []
+                for champ in flat_data["champs"]:
+                    if champ.get("id"):
+                        champ_ids.append(str(champ["id"]))
+                if champ_ids:
+                    champ_record["champ_id"] = "_".join(champ_ids)
+
+                for champ in flat_data["champs"]:
+                    if champ.get("type") in ["HeaderSectionChamp", "ExplicationChamp"]:
+                        continue
+                    normalized_label = normalize_column_name(champ["label"])
+                    value = champ.get("value", "")
+                    if champ["type"] in [
+                        "CarteChamp",
+                        "AddressChamp",
+                        "SiretChamp",
+                    ] and champ.get("json_value"):
+                        try:
+                            value = json_module.dumps(
+                                champ["json_value"], ensure_ascii=False
+                            )
+                        except Exception:
+                            value = str(champ["json_value"])
+
+                    column_type = champ_column_types.get(normalized_label, "Text")
+                    champ_record[normalized_label] = format_value(
+                        value,
+                        column_type,
+                        dossier_number=dossier_num,
+                        champ_label=normalized_label,
+                    )
+
+                # Préparer annotation_record
+                annotation_record = {"dossier_number": dossier_num}
+                annotation_column_types = {
+                    col["id"]: col.get("type")
+                    or col.get("fields", {}).get("type", "Text")
+                    for col in column_types["annotations"]
+                }
+
+                annotation_ids = []
+                for annotation in flat_data["annotations"]:
+                    if annotation.get("id"):
+                        annotation_ids.append(str(annotation["id"]))
+                if annotation_ids:
+                    annotation_record["annotation_id"] = "_".join(annotation_ids)
+
+                for annotation in flat_data["annotations"]:
+                    if annotation["type"] in ["HeaderSectionChamp", "ExplicationChamp"]:
+                        continue
+
+                    original_label = annotation["label"]
+                    if original_label.startswith("annotation_"):
+                        normalized_label = normalize_column_name(original_label[11:])
+                    else:
+                        normalized_label = normalize_column_name(original_label)
+
+                    value = annotation.get("value", "")
+                    if annotation["type"] in [
+                        "CarteChamp",
+                        "AddressChamp",
+                        "SiretChamp",
+                    ] and annotation.get("json_value"):
+                        try:
+                            value = json_module.dumps(
+                                annotation["json_value"], ensure_ascii=False
+                            )
+                        except Exception:
+                            value = str(annotation["json_value"])
+
+                    column_type = annotation_column_types.get(normalized_label, "Text")
+                    annotation_record[normalized_label] = format_value(
+                        value,
+                        column_type,
+                        dossier_number=dossier_num,
+                        champ_label=normalized_label,
+                    )
+
+                    if "id" in annotation:
+                        id_column = f"{normalized_label}_id"
+                        annotation_record[id_column] = annotation["id"]
+
+                return {
+                    "dossier": dossier_record,
+                    "champ": champ_record,
+                    "annotation": annotation_record,
+                    "annotations_list": flat_data["annotations"],
+                }
+            except Exception as e:
+                log_error(f"Erreur préparation dossier {dossier_num}: {str(e)}")
+                return {"error": f"Préparation du dossier : {e}"}
+
+        # Préchargement des caches UNE SEULE FOIS avant la boucle
+        log("Préchargement des enregistrements existants (global)...")
+        start_cache = time.time()
+        cache_dossiers = client.get_existing_dossier_numbers(
+            table_ids["dossiers"]
+        )
+        cache_champs = client.get_existing_dossier_numbers(table_ids["champs"])
+        cache_annotations = {}
+        if table_ids.get("annotations"):
+            cache_annotations = client.get_existing_dossier_numbers(
+                table_ids.get("annotations")
+            )
+        cache_demandeurs = client.get_existing_dossier_numbers(table_ids["demandeurs"])
+        # Lignes existantes des blocs répétables : chargées une fois ici plutôt
+        # qu'à chaque page dans process_repetables_batch (GET complet de la table)
+        cache_repetables = {}
+        if column_types.get("has_repetable_blocks", False):
+            for block_key, block_table_id in table_ids.get("repetable_blocks", {}).items():
+                cache_repetables[block_key] = get_existing_repetable_rows(
+                    client, block_table_id
+                )
+        log(f"Cache global préchargé en {time.time() - start_cache:.1f}s")
+
+        # Traitement page par page : chaque page de dossiers est écrite dans Grist
+        # avant que la suivante ne soit demandée à l'API, et la mémoire reste
+        # bornée à une page quelle que soit la taille de la démarche.
+        # DN applique les filtres qu'il sait appliquer ; `filter_dossiers` les
+        # réapplique tous à chaque page reçue (date de fin, date de début en
+        # synchronisation incrémentale).
+        pages = iter_filtered_dossier_pages(
+            demarche_number,
+            updated_since=updated_since_cursor,
+            page_size=batch_size,
+            **build_server_filters(filters, updated_since_cursor),
+        )
+        received_count = 0
+        selected_count = 0
+        page_number = 0
+        pagination_error = False
+
+        while True:
+            try:
+                page = next(pages)
+            except StopIteration:
+                break
+            except Exception as e:
+                # La page est perdue : on arrête sans avancer le repère de reprise,
+                # sinon les dossiers qu'elle contenait ne seraient jamais réintégrés.
+                report_error(
+                    f"Erreur de l'API DN sur la page {page_number + 1} de la démarche "
+                    f"{demarche_number}: {e}"
+                )
+                pagination_error = True
+                break
+
+            page_number += 1
+            received_count += len(page)
+            selection = filter_dossiers(page, filters)
+            selected_count += len(selection)
+            if not selection:
+                log(f"Page {page_number} : aucun dossier ne correspond aux filtres")
+                continue
+
+            page_start = time.time()
+            page_dossiers = {dossier["number"]: dossier for dossier in selection}
+            log(
+                f"Traitement de la page {page_number} "
+                f"({len(page_dossiers)}/{len(page)} dossiers)..."
+            )
+            log_progress.log("Communication API DN")
+
+            # Préparer les dossiers de la page
+            start_prep = time.time()
+            dossier_records = []
+            champ_records = []
+            annotation_records = []
+            all_annotations_for_columns = []
+
+            if parallel:
+                log("Préparation des records en parallèle...")
+                with concurrent.futures.ThreadPoolExecutor(
+                    max_workers=max_workers
+                ) as executor:
+                    preparations = [
+                        (
+                            num,
+                            future.result(),
+                        )
+                        for future, num in {
+                            executor.submit(
+                                prepare_single_dossier,
+                                num,
+                                data,
+                                column_types,
+                                problematic_descriptor_ids,
+                            ): num
+                            for num, data in page_dossiers.items()
+                        }.items()
+                    ]
+            else:
+                log("Préparation des records...")
+                preparations = [
+                    (
+                        num,
+                        prepare_single_dossier(
+                            num,
+                            data,
+                            column_types,
+                            problematic_descriptor_ids,
+                        ),
+                    )
+                    for num, data in page_dossiers.items()
+                ]
+
+            for num, result in preparations:
+                if "error" in result:
+                    # Un dossier illisible ne fait pas échouer la page entière, mais
+                    # il est compté en échec pour que la synchro soit marquée partielle.
+                    log_error(f"  Dossier {num} : préparation échouée, dossier ignoré")
+                    fail_dossier(num, result["error"])
+                    continue
+                dossier_records.append(result["dossier"])
+                champ_records.append(result["champ"])
+                annotation_records.append(result["annotation"])
+                all_annotations_for_columns.extend(result["annotations_list"])
+
+            log(
+                f"Records préparés: {len(dossier_records)} dossiers, {len(champ_records)} champs, {len(annotation_records)} annotations"
+            )
+            log_verbose(f"[TIMING] Préparation des records: {time.time() - start_prep:.1f}s")
+
+            # Créer les colonnes UNE SEULE FOIS après la préparation
+            if table_ids.get("annotations"):
+                #  DÉDUPLICATION : Ne garder qu'une annotation par label unique
+                unique_annotations = {}
+                for ann in all_annotations_for_columns:
+                    label = ann.get("label")
+                    if label and label not in unique_annotations:
+                        unique_annotations[label] = ann
+
+                unique_annotations_list = list(unique_annotations.values())
+
+                add_id_columns_based_on_annotations(
+                    client,
+                    table_ids.get("annotations"),
+                    unique_annotations_list,  #  Passer la liste dédupliquée
+                )
+            # Effectuer les opérations d'upsert par lot
+            if dossier_records:
+                log(f"  Upsert par lot de {len(dossier_records)} dossiers...")
+                fail_upsert(
+                    client.upsert_multiple_dossiers_in_grist(
+                        table_ids["dossiers"],
+                        dossier_records,
+                        existing_records=cache_dossiers,
+                        column_cache=column_cache,
+                    ),
+                    table_ids["dossiers"],
+                    dossier_records,
+                )
+                successful_dossiers.update(extract_dossier_numbers(dossier_records))
+
+            if champ_records:
+                log(
+                    f"  Upsert par lot de {len(champ_records)} enregistrements de champs..."
+                )
+                fail_upsert(
+                    client.upsert_multiple_dossiers_in_grist(
+                        table_ids["champs"],
+                        champ_records,
+                        existing_records=cache_champs,
+                        column_cache=column_cache,
+                    ),
+                    table_ids["champs"],
+                    champ_records,
+                )
+
+                log_verbose(f"[TIMING] Après upsert champs: {time.time() - page_start:.1f}s")
+                log_progress.log("Mise à jour des enregistrements de champs")
+
+            if annotation_records and table_ids.get("annotations"):
+                log(
+                    f"  Upsert par lot de {len(annotation_records)} enregistrements d'annotations..."
+                )
+                fail_upsert(
+                    client.upsert_multiple_dossiers_in_grist(
+                        table_ids["annotations"],
+                        annotation_records,
+                        existing_records=cache_annotations,
+                        column_cache=column_cache,
+                    ),
+                    table_ids["annotations"],
+                    annotation_records,
+                )
+
+                log(
+                    f"[TIMING] Après upsert annotations: {time.time() - page_start:.1f}s"
+                )
+            elif annotation_records:
+                log("  Annotations présentes mais pas de table - ignorées")
+
+            log_progress.log("Mise à jour des annotations")
+
+            # Traiter les demandeurs par lot
+            if table_ids.get("demandeurs") and table_ids.get("demandeur_type"):
+                log(
+                    f"  Traitement des demandeurs de la page ({len(page_dossiers)} dossiers)..."
+                )
+
+                demandeur_records = []
+                demandeur_type = table_ids["demandeur_type"]
+
+                for dossier_num, dossier_data in page_dossiers.items():
+                    try:
+                        demandeur_data = extract_demandeur_data(
+                            dossier_data, demandeur_type
+                        )
+                        demandeur_records.append(demandeur_data)
+                    except Exception as e:
+                        log_error(
+                            f"  Erreur extraction demandeur dossier {dossier_num}: {str(e)}"
+                        )
+                        fail_dossier(dossier_num, f"Extraction du demandeur : {e}")
+
+                if demandeur_records:
+                    log(f"  Upsert par lot de {len(demandeur_records)} demandeurs...")
+                    upsert = client.upsert_multiple_dossiers_in_grist(
+                        table_ids["demandeurs"],
+                        demandeur_records,
+                        existing_records=cache_demandeurs,
+                        column_cache=column_cache,
+                    )
+                    if upsert.ok:
+                        log(
+                            f"   {len(demandeur_records)} demandeurs traités avec succès"
+                        )
+                    else:
+                        log_error("   Erreur lors du traitement des demandeurs")
+                        fail_upsert(upsert, table_ids["demandeurs"], demandeur_records)
+
+                log(
+                    f"[TIMING] Après upsert demandeurs: {time.time() - page_start:.1f}s"
+                )
+                log_progress.log("Mise à jour des demandeurs")
+
+            # Traiter les blocs répétables si nécessaire (tables séparées par bloc)
+            if column_types.get("has_repetable_blocks", False) and table_ids.get(
+                "repetable_blocks"
+            ):
+                # Collecter toutes les lignes répétables
+                all_repetable_rows = []
+                for dossier_data in page_dossiers.values():
+                    exclude_repetition = False
+                    flat_data = dossier_to_flat_data(
+                        dossier_data,
+                        exclude_repetition_champs=exclude_repetition,
+                        problematic_ids=problematic_descriptor_ids,
+                    )
+                    if flat_data.get("repetable_rows"):
+                        all_repetable_rows.extend(flat_data["repetable_rows"])
+
+                # Grouper par bloc (libellé normalisé, comme les clés de table)
+                rows_by_block = {}
+                for row in all_repetable_rows:
+                    block_key = normalize_column_name(row.get("block_label", ""))
+                    rows_by_block.setdefault(block_key, []).append(row)
+
+                # Tous les blocs ayant une table, même sans ligne dans cette page :
+                # un bloc entièrement vidé dans DN doit aussi être purgé.
+                for normalized_block, block_table_id in table_ids[
+                    "repetable_blocks"
+                ].items():
+                    rows = rows_by_block.get(normalized_block, [])
+                    if normalized_block not in column_types.get("repetable_blocks", {}):
+                        continue
+                    if not rows and not cache_repetables.get(normalized_block):
+                        continue
+
+                    try:
+                        if normalized_block not in cache_repetables:
+                            cache_repetables[normalized_block] = (
+                                get_existing_repetable_rows(client, block_table_id)
+                            )
+
+                        success_count, error_count = process_repetables_batch(
+                            client,
+                            list(page_dossiers.values()),
+                            {normalized_block: block_table_id},
+                            {
+                                normalized_block: column_types["repetable_blocks"][
+                                    normalized_block
+                                ]
+                            },
+                            problematic_ids=problematic_descriptor_ids,
+                            batch_size=50,
+                            existing_rows_cache={
+                                normalized_block: cache_repetables[normalized_block]
+                            },
+                        )
+                        if rows or error_count:
+                            log(
+                                f"  Bloc '{normalized_block}': {success_count} réussis, "
+                                f"{error_count} échecs"
+                            )
+                        if error_count:
+                            for number in extract_dossier_numbers(rows) or set(
+                                page_dossiers
+                            ):
+                                fail_dossier(
+                                    number,
+                                    f"Bloc '{normalized_block}' : "
+                                    f"{error_count} échec(s)",
+                                )
+                    except GristReadError:
+                        raise
+                    except Exception as e:
+                        log_error(
+                            f"  Erreur traitement bloc '{normalized_block}': {str(e)}"
+                        )
+                        for number in extract_dossier_numbers(rows) or set(
+                            page_dossiers
+                        ):
+                            fail_dossier(number, f"Bloc '{normalized_block}' : {e}")
+
+            log_verbose(f"[TIMING] Après blocs répétables: {time.time() - page_start:.1f}s")
+            log_progress.log("Traitement des champs répétables")
+
+            # Traiter les avis de la page
+            all_avis_records = []
+            for dossier_data in page_dossiers.values():
+                avis = dossier_data.get("avis", [])
+                if avis:
+                    from dn.extract import extract_avis_from_dossier
+
+                    all_avis_records.extend(extract_avis_from_dossier(dossier_data))
+
+            if all_avis_records:
+                # Créer la table à la volée si elle n'existe pas encore
+                if not table_ids.get("avis"):
+                    log("  Création lazy de la table avis...")
+                    table_ids["avis"] = create_avis_table(client, demarche_number)
+                    log(f"  Table avis créée: {table_ids['avis']}")
+
+                upsert_avis_records(client, table_ids["avis"], all_avis_records)
+
+            if all_avis_records:
+                log_verbose(f"[TIMING] Après avis: {time.time() - page_start:.1f}s")
+                log_progress.log("Traitement de la table Avis")
+
+            # Libérer la mémoire de la page avant la page suivante
+            del page_dossiers, all_avis_records
+            del dossier_records, champ_records, annotation_records, all_annotations_for_columns
+            if "all_repetable_rows" in locals():
+                del all_repetable_rows
+            if "rows_by_block" in locals():
+                del rows_by_block
+            log_verbose(f"[TIMING] Page {page_number} traitée en {time.time() - page_start:.1f}s")
+            gc.collect()
+
+        # Calculer les statistiques finales
+        elapsed_time = time.time() - start_time
+        minutes = int(elapsed_time // 60)
+        seconds = elapsed_time % 60
+
+        # Calculer les nombres à partir des ensembles : un dossier écrit dans la
+        # table dossiers mais en échec sur une autre table est compté en échec
+        total_success = len(successful_dossiers.difference(errors.failed_dossiers))
+        total_errors = len(errors.failed_dossiers)
+
+        log("\nTraitement terminé!")
+        log(f"Durée totale: {minutes} min {seconds:.1f} sec")
+        log(
+            f"Dossiers reçus de l'API: {received_count} sur {page_number} page(s), "
+            f"{selected_count} retenu(s) après filtrage"
+        )
+        log(
+            f"Dossiers traités avec succès: {total_success}/{total_success + total_errors}"
+        )
+        if total_errors > 0:
+            log(f"Dossiers en échec: {total_errors}")
+
+        if pagination_error:
+            # Une page n'a pas pu être lue : le repère de reprise ne doit pas avancer,
+            # sinon les dossiers de cette page ne seraient jamais réintégrés.
+            log_error(
+                "Page(s) de dossiers perdue(s) côté API DN : le repère de reprise est "
+                "conservé, les dossiers non traités seront repris au prochain run"
+            )
+        elif selected_count == 0:
+            if updated_since_cursor:
+                cursor_dt = datetime.strptime(
+                    updated_since_cursor, "%Y-%m-%dT%H:%M:%SZ"
+                ).replace(tzinfo=timezone.utc)
+                cursor_fr = cursor_dt.astimezone(ZoneInfo("Europe/Paris")).strftime(
+                    "%d/%m/%Y à %H:%M:%S"
+                )
+                log(
+                    f"Aucun dossier modifié ou ajouté depuis la dernière sync ({cursor_fr}) — Grist déjà à jour"
+                )
+            else:
+                log("Aucun dossier ne correspond aux critères de filtrage")
+
+        if errors.failed_dossiers:
+            # Le delta ne redemande à DN que les dossiers modifiés après le repère :
+            # l'avancer perdrait les dossiers en échec non modifiés depuis.
+            log_error(
+                f"{len(errors.failed_dossiers)} dossier(s) en échec "
+                f"({format_numbers(set(errors.failed_dossiers))}) : le repère de reprise est "
+                "conservé, ils seront repris au prochain run"
+            )
+
+        # Tâches de niveau démarche avant la sauvegarde des repères : le repère
+        # `deleted_since` n'avance que si la vérification des suppressions a abouti
+        deletions_checked = run_demarche_level_tasks(
+            client,
+            table_ids,
+            demarche_number,
+            updated_since_cursor=updated_since_cursor,
+            deleted_since_cursor=deleted_since_cursor,
+            report_error=report_error,
+        )
+        if not deletions_checked:
+            log_error(
+                "Vérification des dossiers supprimés en échec : le repère "
+                "deleted_since est conservé, elle sera reprise au prochain run"
+            )
+
+        # Valeurs de fin de sync enregistrées dans sync_logs par le
+        # processus parent : durée, dates de la synchronisation suivante
+        next_dates = next_dates_to_request(
+            dates,
+            sync_start_time,
+            dossiers_complete=not (pagination_error or errors.failed_dossiers),
+            deletions_checked=deletions_checked,
+        )
+        log_next_sync_date(
+            round(elapsed_time, 1),
+            next_dates.modified_dossiers_since,
+            next_dates.deleted_dossiers_since,
+        )
+
+        # Arrivée ici, la synchro a abouti : les dossiers en échec sont repris
+        # au prochain run grâce au repère conservé
+        return True
+
+    except GristReadError as e:
+        # Remontée telle quelle à main() : code de sortie dédié, sans trace
+        # d'appels (elle finirait dans le message affiché à l'utilisateur).
+        # main() la logue : elle n'est ici que retenue.
+        errors.add_general_error(str(e))
+        raise
+    except Exception as e:
+        report_error(f"Erreur lors du traitement de la démarche pour Grist: {e}")
+        traceback.print_exc()
+        return False
+    finally:
+        # Bilan d'erreurs émis en fin de run (ligne SYNC_ERRORS) si des erreurs
+        # ont été collectées
+        errors.emit()
+

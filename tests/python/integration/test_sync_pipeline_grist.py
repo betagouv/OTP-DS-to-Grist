@@ -35,7 +35,7 @@ import pytest
 import requests
 
 import dn.client as dn_client_module
-import grist_processor_working_all as gpa
+import sync.pipeline as pipeline
 from grist import tables
 from grist.client import GristClient
 from grist.exceptions import GristReadError
@@ -830,7 +830,7 @@ def run_pipeline(
     with ExitStack() as stack, grist_transport(server) as client:
         stack.enter_context(
             patch.object(
-                gpa,
+                pipeline,
                 "get_clean_demarche_schema",
                 return_value=schema or make_schema(),
                 side_effect=schema_error,
@@ -854,21 +854,21 @@ def run_pipeline(
         stack.enter_context(
             patch.object(tables, "get_demandeur_type", return_value=None)
         )
-        stack.enter_context(patch.object(gpa, "sync_instructeurs"))
+        stack.enter_context(patch.object(pipeline, "sync_instructeurs"))
         stack.enter_context(
             patch.object(
-                gpa,
+                pipeline,
                 "check_deleted_dossiers",
                 return_value={"newly_marked": 0},
                 side_effect=deletion_error,
             )
         )
-        hiding = stack.enter_context(patch.object(gpa, "hide_columns_with_id"))
+        hiding = stack.enter_context(patch.object(pipeline, "hide_columns_with_id"))
         emit = stack.enter_context(
-            patch.object(gpa, "log_next_sync_date", wraps=gpa.log_next_sync_date)
+            patch.object(pipeline, "log_next_sync_date", wraps=pipeline.log_next_sync_date)
         )
 
-        result = gpa.process_demarche_for_grist_optimized(
+        result = pipeline.process_demarche_for_grist_optimized(
             client,
             DEMARCHE_NUMBER,
             **pipeline_kwargs,
@@ -1290,7 +1290,7 @@ class TestSyncPipelineGrist:
         """
         server = FakeGristServer()
         dn_server = FakeDemarchesServer(dossiers_de_test(10))
-        real_preparation = gpa.dossier_to_flat_data
+        real_preparation = pipeline.dossier_to_flat_data
 
         def preparation_that_breaks_dossier_5(dossier, *args, **kwargs):
             if dossier.get("number") == 5:
@@ -1298,7 +1298,7 @@ class TestSyncPipelineGrist:
             return real_preparation(dossier, *args, **kwargs)
 
         with patch.object(
-            gpa,
+            pipeline,
             "dossier_to_flat_data",
             side_effect=preparation_that_breaks_dossier_5,
         ):
@@ -1506,7 +1506,7 @@ class TestResumeMarkerOnFailedDossiers:
         dn_server = FakeDemarchesServer(dossiers_de_test(3))
 
         with patch.object(
-            gpa, "dossier_to_flat_data", side_effect=RuntimeError("extraction")
+            pipeline, "dossier_to_flat_data", side_effect=RuntimeError("extraction")
         ):
             result, _ = run_pipeline(server, dn_server, parallel=False)
 
@@ -1543,7 +1543,7 @@ class TestTableSetupFailure:
         initial_tables = set(server.tables)
 
         with patch.object(
-            gpa,
+            pipeline,
             "ensure_sync_table_structure",
             side_effect=RuntimeError("création impossible"),
         ):
