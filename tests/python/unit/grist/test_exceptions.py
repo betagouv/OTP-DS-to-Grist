@@ -6,16 +6,26 @@ import pytest
 
 from grist.exceptions import (
     OTPGristException,
+    GristApplyRefusedError,
     GristBaseUrlImmutableError,
     GristBaseUrlNotAllowedError,
+    GristBaseUrlWhitelistError,
+    GristDocumentIdMissingError,
+    GristInvalidColumnError,
     GristKeyAccessError,
     GristKeyInsufficientAccessError,
     GristKeyNoAccessError,
+    GristPageNotFoundError,
     GristReadError,
     GristUnavailableError,
     ServiceAccountsNotEnabledError,
 )
-from utils.exceptions import OTPException, OTPExternalAPIError, OTPValueError
+from utils.exceptions import (
+    OTPException,
+    OTPExternalAPIError,
+    OTPRuntimeError,
+    OTPValueError,
+)
 
 
 class TestHierarchy:
@@ -42,9 +52,22 @@ class TestHierarchy:
             assert issubclass(cls, OTPExternalAPIError)
 
     def test_base_url_errors_keep_value_error_contract(self):
-        for cls in (GristBaseUrlNotAllowedError, GristBaseUrlImmutableError):
+        for cls in (
+            GristBaseUrlNotAllowedError,
+            GristBaseUrlImmutableError,
+            GristBaseUrlWhitelistError,
+            GristDocumentIdMissingError,
+            GristInvalidColumnError,
+        ):
             assert issubclass(cls, OTPValueError)
             assert issubclass(cls, ValueError)
+
+    def test_page_not_found_keeps_runtime_error_contract(self):
+        assert issubclass(GristPageNotFoundError, OTPRuntimeError)
+        assert issubclass(GristPageNotFoundError, RuntimeError)
+
+    def test_apply_refused_is_external_api_error(self):
+        assert issubclass(GristApplyRefusedError, OTPExternalAPIError)
 
 
 class TestCatch:

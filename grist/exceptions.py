@@ -7,7 +7,12 @@ de validation de l'URL de base d'`OTPValueError` (donc de `ValueError`).
 
 import requests
 
-from utils.exceptions import OTPException, OTPExternalAPIError, OTPValueError
+from utils.exceptions import (
+    OTPException,
+    OTPExternalAPIError,
+    OTPRuntimeError,
+    OTPValueError,
+)
 
 
 class OTPGristException(OTPException):
@@ -69,6 +74,26 @@ class GristBaseUrlNotAllowedError(OTPGristException, OTPValueError):
 
 class GristBaseUrlImmutableError(OTPGristException, OTPValueError):
     """Tentative de modification de l'URL de base d'une configuration."""
+
+
+class GristBaseUrlWhitelistError(OTPGristException, OTPValueError):
+    """Entrée invalide dans la liste blanche des URL de base Grist."""
+
+
+class GristDocumentIdMissingError(OTPGristException, OTPValueError):
+    """Appel d'une méthode du client sans identifiant de document."""
+
+
+class GristInvalidColumnError(OTPGristException, OTPValueError):
+    """Définition de colonne Grist sans id ou sans type."""
+
+
+class GristPageNotFoundError(OTPGristException, OTPRuntimeError):
+    """Page ou section attendue après création de table, absente du document."""
+
+
+class GristApplyRefusedError(OTPGristException, OTPExternalAPIError):
+    """Grist a refusé un /apply (écriture d'actions utilisateur)."""
 
 
 # --- Helpers privés (module) ---
