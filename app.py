@@ -70,11 +70,11 @@ from sync.scheduled_sync import (
     register_daily_sync_job,
     scheduler,
 )
+from sync.exceptions import SyncSeriesAlreadyRunningError
 from sync.live_tracking import init_live_tracking, socketio
 from sync.sequencer import sequencer
 from sync.sync_manager import (
     SyncManager,
-    SyncSeriesAlreadyRunningError,
     missing_sync_fields,
 )
 from utils.formatter import to_local_iso
