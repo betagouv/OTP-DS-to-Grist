@@ -7,6 +7,10 @@ from typing import Any
 import requests
 
 from grist.base_url import assert_base_url_allowed
+from grist.exceptions import (
+    GristReadError,
+    _error_detail,
+)
 from grist.pages import (
     COLUMNS_TABLE,
     PAGES_TABLE,
@@ -41,22 +45,6 @@ GRIST_MAX_BODY_BYTES = 1024 * 1024
 # Poids de l'enveloppe `{"records": [ … ]}` : le reste du corps vient des
 # enregistrements sérialisés et de leur virgule séparatrice (2 octets chacun).
 _RECORDS_PAYLOAD_BASE_BYTES = 13
-
-class GristReadError(Exception):
-    """
-    Lecture d'une table Grist en échec.
-
-    Une lecture en échec ne doit jamais être confondue avec une table vide :
-    l'appelant créerait alors en doublon tout ce qui existe déjà.
-    """
-
-    def __init__(self, table_id: str, response: requests.Response) -> None:
-        self.table_id: str = table_id
-        self.status_code: int = response.status_code
-        super().__init__(
-            f"Grist n'a pas pu lire la table {table_id} "
-            f"({response.status_code} : {_error_detail(response)})"
-        )
 
 
 @dataclass
@@ -974,18 +962,6 @@ def _write_error(operation: str, table_id: str, response: requests.Response) -> 
     et réponse."""
     detail = _error_detail(response)
     return f"{operation} dans {table_id} : {response.status_code} - {detail}"
-
-
-def _error_detail(response: requests.Response) -> str:
-    """Message d'erreur renvoyé par Grist (champ `error`), sinon début du corps."""
-    try:
-        body = response.json()
-    except ValueError:
-        body = None
-    if isinstance(body, dict) and body.get("error"):
-        return str(body["error"])
-
-    return str(response.text)[:200]
 
 
 def _created_column_ids(response: requests.Response) -> list[str]:

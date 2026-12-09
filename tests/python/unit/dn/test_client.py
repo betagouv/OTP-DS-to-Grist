@@ -5,12 +5,11 @@ import requests
 from unittest.mock import MagicMock, patch
 
 from utils.timing import clear_timings, get_timings
+from dn.exceptions import DemarcheNoAccessError, DnUnavailableError
 from dn.client import (
     DEMARCHES_FALLBACK_429_DELAY,
     DEMARCHES_MAX_429_RETRIES,
     DEMARCHES_MAX_RANDOM_DELAY_SECONDS,
-    DemarcheNoAccessError,
-    DnUnavailableError,
     get_clean_demarche_schema,
     get_deleted_dossiers,
     get_demandeur_type,

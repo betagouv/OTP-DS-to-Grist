@@ -11,12 +11,12 @@ from typing import Any
 from flask import Request, Response, g, jsonify
 
 from configuration.config_manager import ConfigManager, ConfigNotFoundError
-from grist.base_url import GristBaseUrlNotAllowedError
-from grist.utils import (
+from grist.exceptions import (
+    GristBaseUrlNotAllowedError,
     GristKeyAccessError,
     GristUnavailableError,
-    require_owner_access,
 )
+from grist.utils import require_owner_access
 from security.widget_token import (
     BASE_URL_HEADER,
     WidgetTokenInvalidError,

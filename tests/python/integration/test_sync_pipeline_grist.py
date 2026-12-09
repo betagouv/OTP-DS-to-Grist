@@ -37,7 +37,8 @@ import requests
 import dn.client as dn_client_module
 import grist_processor_working_all as gpa
 from grist import tables
-from grist.client import GristClient, GristReadError
+from grist.client import GristClient
+from grist.exceptions import GristReadError
 from grist.columns import VIEW_FIELDS_TABLE, hide_columns_with_id
 from grist.pages import (
     COLUMNS_TABLE,

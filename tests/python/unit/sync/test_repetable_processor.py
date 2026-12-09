@@ -2,7 +2,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from grist.client import GristReadError
+from grist.exceptions import GristReadError
 
 from sync.repetable_processor import (
     auto_fix_missing_columns_optimized,

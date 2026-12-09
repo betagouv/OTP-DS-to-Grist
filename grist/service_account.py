@@ -14,13 +14,16 @@ from dataclasses import dataclass
 
 from requests.exceptions import HTTPError
 
-from grist.base_url import GristBaseUrlNotAllowedError
 from grist.client import GristClient
-from grist.utils import (
-    GRIST_OWNER_ACCESS,
+from grist.exceptions import (
+    GristBaseUrlNotAllowedError,
     GristKeyAccessError,
     GristKeyNoAccessError,
     GristUnavailableError,
+    ServiceAccountsNotEnabledError,
+)
+from grist.utils import (
+    GRIST_OWNER_ACCESS,
     require_owner_access,
 )
 
@@ -48,10 +51,6 @@ SERVICE_ACCOUNT_EXPIRED_MESSAGE = (
     "Le compte de service Grist a expiré (péremption atteinte) : "
     "créez-en un nouveau ou renouvelez son expiration."
 )
-
-
-class ServiceAccountsNotEnabledError(Exception):
-    """L'instance Grist cible n'a pas activé les comptes de service."""
 
 
 @dataclass

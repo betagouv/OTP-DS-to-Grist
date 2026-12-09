@@ -5,17 +5,16 @@ import pytest
 import requests
 
 from grist import base_url
-from grist.base_url import GristBaseUrlNotAllowedError
 from grist.client import (
     GRIST_FALLBACK_429_DELAY,
     GRIST_MAX_429_RETRIES,
     GRIST_MAX_BODY_BYTES,
     GRIST_MAX_RANDOM_DELAY_SECONDS,
     GristClient,
-    GristReadError,
     _split_records_by_size,
     extract_dossier_numbers,
 )
+from grist.exceptions import GristBaseUrlNotAllowedError, GristReadError
 from grist.pages import PARENT_TABLE_COLUMNS
 from utils.rate_limited_session import RateLimitedSession
 

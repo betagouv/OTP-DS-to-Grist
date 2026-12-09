@@ -1,10 +1,9 @@
 import pytest
 
 from grist import base_url
+from grist.exceptions import GristBaseUrlImmutableError, GristBaseUrlNotAllowedError
 from grist.base_url import (
     BASE_URL_WHITELIST,
-    GristBaseUrlImmutableError,
-    GristBaseUrlNotAllowedError,
     assert_base_url_allowed,
     is_base_url_allowed,
     normalize_base_url,

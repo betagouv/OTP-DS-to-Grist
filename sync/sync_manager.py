@@ -29,11 +29,8 @@ from database.session import SessionLocal
 from configuration.config_manager import ConfigManager
 from dn.client import require_demarche_access
 from dn.exceptions import DemarcheAccessError, DnUnavailableError
-from grist.utils import (
-    GristKeyAccessError,
-    GristUnavailableError,
-    require_owner_access,
-)
+from grist.exceptions import GristKeyAccessError, GristUnavailableError
+from grist.utils import require_owner_access
 from utils.constants import (
     DATABASE_URL,
     EXIT_CODE_DN_UNAVAILABLE,
