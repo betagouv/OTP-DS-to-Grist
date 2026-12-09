@@ -206,7 +206,7 @@ class TestScheduledSyncJob:
         self, mock_cm, mock_session_local, mock_sequencer
     ):
         """Config introuvable : retourne sans crash sans appeler la sync"""
-        from configuration.config_manager import ConfigNotFoundError
+        from configuration.exceptions import ConfigNotFoundError
         from sync.scheduled_sync import scheduled_sync_job
         from sync.sync_manager import SyncManager
 
@@ -284,7 +284,7 @@ class TestScheduledSyncStepRefresh:
     def test_config_supprimee_apres_mise_en_file(
         self, mock_cm, mock_sequencer, _mock_schedule_enabled
     ):
-        from configuration.config_manager import ConfigNotFoundError
+        from configuration.exceptions import ConfigNotFoundError
         from sync.scheduled_sync import scheduled_sync_job
 
         captured = self._enqueue_and_capture(mock_sequencer)

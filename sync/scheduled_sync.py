@@ -14,7 +14,8 @@ from zoneinfo import ZoneInfo
 
 from database.models import UserSchedule
 from database.session import SessionLocal
-from configuration.config_manager import ConfigManager, ConfigNotFoundError
+from configuration.config_manager import ConfigManager
+from configuration.exceptions import ConfigNotFoundError
 from sync.sequencer import sequencer
 from sync.sync_manager import SyncManager
 from utils.constants import EXIT_CODE_EXTERNAL_API_ERROR

@@ -10,7 +10,8 @@ from typing import Any
 
 from flask import Request, Response, g, jsonify
 
-from configuration.config_manager import ConfigManager, ConfigNotFoundError
+from configuration.config_manager import ConfigManager
+from configuration.exceptions import ConfigNotFoundError
 from grist.exceptions import (
     GristBaseUrlNotAllowedError,
     GristKeyAccessError,
