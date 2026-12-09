@@ -13,7 +13,6 @@ from dotenv import load_dotenv
 
 from grist.client import (
     GristClient,
-    UpsertResult,
     extract_dossier_numbers,
 )
 from grist.exceptions import GristReadError
@@ -42,19 +41,18 @@ from sync.repetable_processor import (
     get_existing_repetable_rows,
     process_repetables_batch,
 )
+from sync.sync_errors import SyncErrorCollector
 from sync.tasks.deleted_dossiers import check_deleted_dossiers
 from sync.tasks.instructeurs import sync_instructeurs
 from utils.constants import EXIT_CODE_GRIST_READ_ERROR
 from utils.formatter import format_numbers
 from utils.log import (
     log_api_timings,
-    log_sync_error,
     log,
     log_verbose,
     log_error,
     log_progress,
     log_next_sync_date,
-    timestamped_error,
 )
 
 
@@ -316,31 +314,10 @@ def process_demarche_for_grist_optimized(
     """
     # Première erreur de chaque dossier en échec, dans l'ordre des échecs, et
     # erreurs sans lien avec un dossier : émises en fin de synchro (SYNC_ERRORS)
-    failed_dossiers: dict[str, dict[str, str]] = {}
-    general_errors: list[dict[str, str]] = []
-
-    def fail_dossier(number: Any, message: str) -> None:
-        """Marque un dossier en échec ; seule sa première erreur est retenue."""
-        failed_dossiers.setdefault(str(number), timestamped_error(message))
-
-    def fail_upsert(
-        upsert: UpsertResult, table_id: str, records: list[dict[str, Any]]
-    ) -> None:
-        """Marque en échec les dossiers refusés par une écriture par lot, avec
-        leur erreur source ; tous ceux du lot si rien n'a été écrit."""
-        if upsert.ok:
-            return
-        if upsert.failed_dossiers:
-            for number, message in upsert.failed_dossiers.items():
-                fail_dossier(number, message)
-            return
-        for number in extract_dossier_numbers(records):
-            fail_dossier(number, f"Aucun enregistrement écrit dans {table_id}")
-
-    def report_error(message: str) -> None:
-        """Logue une erreur sans lien avec un dossier et la retient."""
-        log_error(message)
-        general_errors.append(timestamped_error(message))
+    errors = SyncErrorCollector()
+    fail_dossier = errors.fail_dossier
+    fail_upsert = errors.fail_upsert
+    report_error = errors.report_error
 
     try:
         start_time = time.time()
@@ -936,8 +913,8 @@ def process_demarche_for_grist_optimized(
 
         # Calculer les nombres à partir des ensembles : un dossier écrit dans la
         # table dossiers mais en échec sur une autre table est compté en échec
-        total_success = len(successful_dossiers.difference(failed_dossiers))
-        total_errors = len(failed_dossiers)
+        total_success = len(successful_dossiers.difference(errors.failed_dossiers))
+        total_errors = len(errors.failed_dossiers)
 
         log("\nTraitement terminé!")
         log(f"Durée totale: {minutes} min {seconds:.1f} sec")
@@ -972,12 +949,12 @@ def process_demarche_for_grist_optimized(
             else:
                 log("Aucun dossier ne correspond aux critères de filtrage")
 
-        if failed_dossiers:
+        if errors.failed_dossiers:
             # Le delta ne redemande à DN que les dossiers modifiés après le repère :
             # l'avancer perdrait les dossiers en échec non modifiés depuis.
             log_error(
-                f"{len(failed_dossiers)} dossier(s) en échec "
-                f"({format_numbers(set(failed_dossiers))}) : le repère de reprise est "
+                f"{len(errors.failed_dossiers)} dossier(s) en échec "
+                f"({format_numbers(set(errors.failed_dossiers))}) : le repère de reprise est "
                 "conservé, ils seront repris au prochain run"
             )
 
@@ -1002,7 +979,7 @@ def process_demarche_for_grist_optimized(
         next_dates = next_dates_to_request(
             dates,
             sync_start_time,
-            dossiers_complete=not (pagination_error or failed_dossiers),
+            dossiers_complete=not (pagination_error or errors.failed_dossiers),
             deletions_checked=deletions_checked,
         )
         log_next_sync_date(
@@ -1019,15 +996,16 @@ def process_demarche_for_grist_optimized(
         # Remontée telle quelle à main() : code de sortie dédié, sans trace
         # d'appels (elle finirait dans le message affiché à l'utilisateur).
         # main() la logue : elle n'est ici que retenue.
-        general_errors.append(timestamped_error(str(e)))
+        errors.add_general_error(str(e))
         raise
     except Exception as e:
         report_error(f"Erreur lors du traitement de la démarche pour Grist: {e}")
         traceback.print_exc()
         return False
     finally:
-        if failed_dossiers or general_errors:
-            log_sync_error(failed_dossiers, general_errors)
+        # Bilan d'erreurs émis en fin de run (ligne SYNC_ERRORS) si des erreurs
+        # ont été collectées
+        errors.emit()
 
 
 def main():
