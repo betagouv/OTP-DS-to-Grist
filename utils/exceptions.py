@@ -33,3 +33,7 @@ class OTPRuntimeError(OTPException, RuntimeError):
 
 class OTPExternalAPIError(OTPException):
     """Erreur reçue d'un service externe (Grist, Démarches numériques)."""
+
+
+class EnvVariableMissingError(OTPValueError):
+    """Variable d'environnement requise non définie au chargement."""

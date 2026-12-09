@@ -1,6 +1,6 @@
 """Exceptions du domaine sécurité (jetons widget, blocage IP)."""
 
-from utils.exceptions import OTPException
+from utils.exceptions import OTPException, OTPValueError
 
 
 class OTPSecurityException(OTPException):
@@ -17,3 +17,7 @@ class WidgetTokenInvalidError(WidgetTokenError):
 
 class WidgetTokenUnavailableError(WidgetTokenError):
     """Grist n'a pas pu vérifier le jeton (réseau, timeout, erreur serveur)."""
+
+
+class SecurityValidationError(OTPSecurityException, OTPValueError):
+    """Requête ou paramètre invalide (identifiant, liste blanche d'IP, bannissement)."""
