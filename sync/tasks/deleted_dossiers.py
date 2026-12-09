@@ -4,15 +4,18 @@ Détection des dossiers supprimés de Démarches Simplifiées, via le champ
 `deletedDossiers` de l'API DN. Interroge l'API directement (plus de comparaison
 par absence) et met à jour les colonnes dossiers_supprimes_DN, date_suppression
 et raison_suppression dans Grist.
+
+Ces colonnes sont créées avec la table dossiers (`grist.tables`) : la tâche ne
+fait que les remplir.
 """
 
 from dn.client import get_deleted_dossiers
-from utils.log import log, log_error
-
-COLUMN_ID = "dossiers_supprimes_DN"
-COLUMN_LABEL = "Dossiers supprimés DN"
-DATE_COLUMN_ID = "date_suppression"
-REASON_COLUMN_ID = "raison_suppression"
+from grist.tables import (
+    DELETED_COLUMN_ID,
+    DELETION_DATE_COLUMN_ID,
+    DELETION_REASON_COLUMN_ID,
+)
+from utils.log import log
 
 
 def check_deleted_dossiers(client, table_id, demarche_number, deleted_since=None):
@@ -33,11 +36,6 @@ def check_deleted_dossiers(client, table_id, demarche_number, deleted_since=None
     log(
         f"  deleted_since utilisé : {deleted_since or '(aucun — récupération complète)'}"
     )
-
-    if not _ensure_deletion_columns(client, table_id):
-        raise RuntimeError(
-            f"Colonnes de suppression impossibles à créer dans la table {table_id}"
-        )
 
     deleted_dossiers = get_deleted_dossiers(
         demarche_number, deleted_since=deleted_since
@@ -66,34 +64,6 @@ def check_deleted_dossiers(client, table_id, demarche_number, deleted_since=None
 # --- Helpers privés (module) ---
 
 
-def _ensure_deletion_columns(client, table_id):
-    """Crée les colonnes de suppression (Bool/DateTime/Text) si elles n'existent pas."""
-    existing = set(client.get_columns(table_id))
-
-    needed = [
-        {"id": COLUMN_ID, "fields": {"label": COLUMN_LABEL, "type": "Bool"}},
-        {
-            "id": DATE_COLUMN_ID,
-            "fields": {"label": "Date de suppression", "type": "DateTime"},
-        },
-        {
-            "id": REASON_COLUMN_ID,
-            "fields": {"label": "Raison de suppression", "type": "Text"},
-        },
-    ]
-    missing = [c for c in needed if c["id"] not in existing]
-    if not missing:
-        return True
-
-    r = client.add_columns(table_id, missing)
-    if r.status_code == 200:
-        log(f"  Colonnes créées : {[c['id'] for c in missing]}")
-        return True
-
-    log_error(f"  Impossible de créer les colonnes : {r.status_code} - {r.text}")
-    return False
-
-
 def _mark_deleted_in_grist(client, table_id, grist_dict, deleted_dossiers):
     """PATCH en batch les records à marquer comme supprimés, avec date et raison."""
     records = []
@@ -105,9 +75,9 @@ def _mark_deleted_in_grist(client, table_id, grist_dict, deleted_dossiers):
             {
                 "id": grist_dict[num_str],
                 "fields": {
-                    COLUMN_ID: True,
-                    DATE_COLUMN_ID: d.get("dateSupression"),
-                    REASON_COLUMN_ID: d.get("reason"),
+                    DELETED_COLUMN_ID: True,
+                    DELETION_DATE_COLUMN_ID: d.get("dateSupression"),
+                    DELETION_REASON_COLUMN_ID: d.get("reason"),
                 },
             }
         )
@@ -118,7 +88,7 @@ def _mark_deleted_in_grist(client, table_id, grist_dict, deleted_dossiers):
     response = client.patch_records(table_id, records)
 
     if response.status_code == 200:
-        log(f"  {len(records)} dossiers marqués '{COLUMN_LABEL}' dans Grist.")
+        log(f"  {len(records)} dossiers marqués supprimés dans Grist.")
         return len(records)
 
     # Échec signalé à l'appelant : le repère `deleted_since` ne doit pas avancer,

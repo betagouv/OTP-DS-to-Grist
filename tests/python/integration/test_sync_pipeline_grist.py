@@ -952,6 +952,30 @@ class TestSyncPipelineGrist:
         # Le masquage des colonnes `_id` est toujours exécuté en fin de sync
         mocks.hiding.assert_called_once()
 
+    def test_pipeline_writes_dossier_status_dates(self):
+        """Les dates de passage en construction, en instruction et de
+        suppression par l'usager sont ajoutées à une table dossiers existante
+        et écrites, au format UTC de Grist."""
+        server = FakeGristServer()
+        dn_server = FakeDemarchesServer(
+            [
+                make_dossier(
+                    1,
+                    datePassageEnConstruction="2024-01-02T10:00:00+01:00",
+                    datePassageEnInstruction="2024-01-03T10:00:00Z",
+                    dateSuppressionParUsager="2024-01-04T10:00:00Z",
+                )
+            ]
+        )
+
+        result, _ = run_pipeline(server, dn_server, parallel=False)
+
+        assert result is True
+        dossier = server.rows(DOSSIERS_TABLE)[0]
+        assert dossier["date_passage_en_construction"] == "2024-01-02T09:00:00Z"
+        assert dossier["date_passage_en_instruction"] == "2024-01-03T10:00:00Z"
+        assert dossier["date_suppression_par_usager"] == "2024-01-04T10:00:00Z"
+
     def test_pipeline_sends_sync_log_values_line(self, capsys):
         """Le pipeline émet une ligne SYNC_LOG_VALUES unique portant la durée et les
         dates de la synchro suivante — parsée côté parent par `parse_output`."""
