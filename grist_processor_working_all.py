@@ -17,12 +17,16 @@ from grist.client import (
 )
 from grist.exceptions import GristReadError
 from grist.column_cache import ColumnCache
-from grist.columns import hide_columns_with_id
+from grist.columns import (
+    add_id_columns_based_on_annotations,
+    hide_columns_with_id
+)
 from grist.formatter import format_value
 from grist.tables import (
     create_columns_from_schema,
     create_avis_table,
     ensure_sync_table_structure,
+    upsert_avis_records,
 )
 from grist.utils import normalize_column_name
 from dn.client import (
@@ -141,46 +145,6 @@ def extract_demandeur_data(dossier, demandeur_type):
     }
 
 
-def add_id_columns_based_on_annotations(client, table_id, annotations):
-    """
-    Ajoute des colonnes pour les IDs des annotations basées sur leur label
-    """
-    columns_to_add = []
-
-    for annotation in annotations:
-        if "label" not in annotation or "id" not in annotation:
-            continue
-
-        original_label = annotation["label"]
-        if original_label.startswith("annotation_"):
-            normalized_label = normalize_column_name(original_label[11:])
-        else:
-            normalized_label = normalize_column_name(original_label)
-
-        id_column = f"{normalized_label}_id"
-        columns_to_add.append({"id": id_column, "type": "Text"})
-
-    if columns_to_add:
-        # Vérifier les colonnes existantes pour éviter des doublons
-        existing_column_ids = client.get_columns(table_id)
-
-        if existing_column_ids:
-            # Filtrer pour n'ajouter que les colonnes manquantes
-            columns_to_add = [
-                col for col in columns_to_add if col["id"] not in existing_column_ids
-            ]
-
-        if columns_to_add:
-            response = client.add_columns(table_id, columns_to_add)
-
-            if response.status_code != 200:
-                log_error(f"Erreur lors de l'ajout des colonnes d'ID: {response.text}")
-            else:
-                log("Colonnes d'ID ajoutées avec succès")
-
-                return [col["id"] for col in columns_to_add]
-
-
 def run_demarche_level_tasks(
     client: GristClient,
     table_ids: dict[str, Any],
@@ -242,50 +206,6 @@ def run_demarche_level_tasks(
 
     return deletions_checked
 
-
-def upsert_avis_records(
-    client: GristClient, table_id: str, all_avis_records: list[dict[str, Any]]
-) -> tuple[int, int]:
-    """
-    Insère ou met à jour des avis dans une table Grist, par upsert sur avis_id.
-
-    Args:
-        client: Instance de GristClient
-        table_id: ID de la table Grist des avis
-        all_avis_records: Liste des dicts d'avis à écrire
-
-    Returns:
-        tuple[int, int]: (nb créés, nb mis à jour)
-    """
-    log(f"  Upsert de {len(all_avis_records)} avis...")
-
-    # Récupérer existants pour upsert par avis_id
-    existing_avis = {}
-    response = client.get_records(table_id)
-    if response.status_code != 200:
-        raise GristReadError(table_id, response)
-    for record in response.json().get("records", []):
-        avis_id = record.get("fields", {}).get("avis_id")
-        if avis_id:
-            existing_avis[avis_id] = record.get("id")
-
-    to_create = []
-    to_update = []
-    for avis in all_avis_records:
-        avis_id = avis.get("avis_id")
-        if avis_id in existing_avis:
-            to_update.append({"id": existing_avis[avis_id], "fields": avis})
-        else:
-            to_create.append(avis)
-
-    if to_create:
-        client.post_records(table_id, [{"fields": r} for r in to_create])
-        log(f"   {len(to_create)} avis créé(s)")
-    if to_update:
-        client.patch_records(table_id, to_update)
-        log(f"   {len(to_update)} avis mis à jour")
-
-    return len(to_create), len(to_update)
 
 
 def process_demarche_for_grist_optimized(

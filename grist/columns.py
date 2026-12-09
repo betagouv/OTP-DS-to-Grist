@@ -14,6 +14,7 @@ comme les fiches de détail.
 """
 
 from grist.client import GristClient
+from grist.utils import normalize_column_name
 from utils.log import log, log_error, log_verbose
 
 ID_SUFFIX = "_id"
@@ -81,3 +82,43 @@ def hide_columns_ending_with(client: GristClient, suffix: str) -> int:
 
     log(f"Colonnes masquées dans la vue principale : {labels}")
     return len(columns)
+
+
+def add_id_columns_based_on_annotations(client, table_id, annotations):
+    """
+    Ajoute des colonnes pour les IDs des annotations basées sur leur label
+    """
+    columns_to_add = []
+
+    for annotation in annotations:
+        if "label" not in annotation or "id" not in annotation:
+            continue
+
+        original_label = annotation["label"]
+        if original_label.startswith("annotation_"):
+            normalized_label = normalize_column_name(original_label[11:])
+        else:
+            normalized_label = normalize_column_name(original_label)
+
+        id_column = f"{normalized_label}_id"
+        columns_to_add.append({"id": id_column, "type": "Text"})
+
+    if columns_to_add:
+        # Vérifier les colonnes existantes pour éviter des doublons
+        existing_column_ids = client.get_columns(table_id)
+
+        if existing_column_ids:
+            # Filtrer pour n'ajouter que les colonnes manquantes
+            columns_to_add = [
+                col for col in columns_to_add if col["id"] not in existing_column_ids
+            ]
+
+        if columns_to_add:
+            response = client.add_columns(table_id, columns_to_add)
+
+            if response.status_code != 200:
+                log_error(f"Erreur lors de l'ajout des colonnes d'ID: {response.text}")
+            else:
+                log("Colonnes d'ID ajoutées avec succès")
+
+                return [col["id"] for col in columns_to_add]
