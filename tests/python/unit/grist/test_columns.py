@@ -5,6 +5,7 @@ import pytest
 from grist.columns import (
     ID_SUFFIX,
     VIEW_FIELDS_TABLE,
+    add_id_columns_based_on_annotations,
     hide_columns_ending_with,
     hide_columns_with_id,
 )
@@ -139,3 +140,83 @@ class TestHideColumnsEndingWith:
             with pytest.raises(Exception):
                 hide_columns_ending_with(client, suffix=ID_SUFFIX)
         assert "Cannot remove raw view section field" in mock_error.call_args.args[0]
+
+
+class TestAddIdColumnsBasedOnAnnotations:
+    """Tests unitaires pour add_id_columns_based_on_annotations"""
+
+    def setup_method(self):
+        self.client = MagicMock()
+
+    def _mock_post(self, status=200):
+        response = MagicMock()
+        response.status_code = status
+        response.text = "err"
+        return response
+
+    def test_creates_only_missing_id_columns(self):
+        """ne crée que les colonnes *_id manquantes"""
+        self.client.get_columns.return_value = {"commentaire_id": "Text"}
+        self.client.add_columns.return_value = self._mock_post()
+        annotations = [
+            {"id": 1, "label": "Commentaire"},
+            {"id": 2, "label": "annotation_Réponse"},
+        ]
+        result = add_id_columns_based_on_annotations(
+            self.client, "annotations", annotations
+        )
+        assert result == ["reponse_id"]
+        self.client.add_columns.assert_called_once()
+        assert self.client.add_columns.call_args.args[0] == "annotations"
+        assert self.client.add_columns.call_args.args[1] == [
+            {"id": "reponse_id", "type": "Text"}
+        ]
+
+    def test_posts_all_when_get_fails(self):
+        """GET en échec -> aucun filtrage, POST de toutes les colonnes"""
+        self.client.get_columns.return_value = {}
+        self.client.add_columns.return_value = self._mock_post()
+        annotations = [{"id": 1, "label": "Commentaire"}]
+        result = add_id_columns_based_on_annotations(
+            self.client, "annotations", annotations
+        )
+        assert result == ["commentaire_id"]
+        self.client.add_columns.assert_called_once()
+        assert self.client.add_columns.call_args.args[0] == "annotations"
+        assert self.client.add_columns.call_args.args[1] == [
+            {"id": "commentaire_id", "type": "Text"}
+        ]
+
+    def test_skips_annotations_without_label_or_id(self):
+        """annotation sans label ou sans id -> ignorée"""
+        self.client.get_columns.return_value = {}
+        self.client.add_columns.return_value = self._mock_post()
+        annotations = [
+            {"id": 1, "label": "Commentaire"},
+            {"label": "Sans id"},
+            {"id": 2},
+        ]
+        result = add_id_columns_based_on_annotations(
+            self.client, "annotations", annotations
+        )
+        assert result == ["commentaire_id"]
+        assert len(self.client.add_columns.call_args.args[1]) == 1
+
+    def test_no_post_when_all_columns_exist(self):
+        """toutes les colonnes existent -> pas de POST, retour None"""
+        self.client.get_columns.return_value = {"commentaire_id": "Text"}
+        annotations = [{"id": 1, "label": "Commentaire"}]
+        result = add_id_columns_based_on_annotations(
+            self.client, "annotations", annotations
+        )
+        assert result is None
+        self.client.add_columns.assert_not_called()
+
+    def test_no_annotations_no_http(self):
+        """aucune annotation -> aucun appel HTTP"""
+        result = add_id_columns_based_on_annotations(
+            self.client, "annotations", []
+        )
+        assert result is None
+        self.client.add_columns.assert_not_called()
+        self.client.get_columns.assert_not_called()
