@@ -18,10 +18,9 @@ from grist.exceptions import (
     GristUnavailableError,
 )
 from grist.utils import require_owner_access
+from security.exceptions import WidgetTokenInvalidError, WidgetTokenUnavailableError
 from security.widget_token import (
     BASE_URL_HEADER,
-    WidgetTokenInvalidError,
-    WidgetTokenUnavailableError,
     decode_widget_token_identity,
     extract_widget_token,
     validate_widget_token,
