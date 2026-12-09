@@ -27,7 +27,8 @@ from sync.sequencer import STATUS_PENDING, STATUS_RUNNING, SyncSequencer
 from database.models import SyncLog
 from database.session import SessionLocal
 from configuration.config_manager import ConfigManager
-from dn.client import DemarcheAccessError, DnUnavailableError, require_demarche_access
+from dn.client import require_demarche_access
+from dn.exceptions import DemarcheAccessError, DnUnavailableError
 from grist.utils import (
     GristKeyAccessError,
     GristUnavailableError,

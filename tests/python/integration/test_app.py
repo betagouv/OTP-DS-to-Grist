@@ -10,7 +10,7 @@ import requests
 import app as app_module
 from app import ConfigManager, sync_manager
 from configuration.config_manager import ConfigIncompleteError, ConfigNotFoundError
-from dn.client import DemarcheNoAccessError, DnUnavailableError
+from dn.exceptions import DemarcheNoAccessError, DnUnavailableError
 from grist.base_url import GristBaseUrlImmutableError, GristBaseUrlNotAllowedError
 from grist.client import GristClient
 from grist.service_account import ResolvedGristKey, ServiceAccountsNotEnabledError

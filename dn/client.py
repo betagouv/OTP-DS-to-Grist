@@ -6,6 +6,12 @@ import requests
 from dotenv import load_dotenv
 
 from dn.constants import DISPLAY_CHAMP_TYPES
+from dn.exceptions import (
+    DemarcheAccessError,
+    DemarcheNoAccessError,
+    DnGraphQLError,
+    DnUnavailableError,
+)
 from dn.extract import get_clean_schema, get_no_data_descriptor_ids
 from utils.constants import DEMARCHES_API_URL
 from utils.log import log, log_error
@@ -496,26 +502,6 @@ DEMARCHES_FALLBACK_429_DELAY = int(os.getenv("DEMARCHES_FALLBACK_429_DELAY", "60
 DEMARCHES_MAX_RANDOM_DELAY_SECONDS = int(
     os.getenv("DEMARCHES_MAX_RANDOM_DELAY_SECONDS", "5")
 )
-
-
-class DemarcheAccessError(Exception):
-    """Le jeton DN ne permet pas de lire la démarche."""
-
-
-class DemarcheNoAccessError(DemarcheAccessError):
-    """DN refuse l'accès : jeton invalide ou expiré, démarche introuvable."""
-
-
-class DnUnavailableError(DemarcheAccessError):
-    """DN sans réponse exploitable : délai dépassé, connexion impossible, 5xx, 429."""
-
-
-class DnGraphQLError(Exception):
-    """Réponse de DN porteuse d'erreurs GraphQL."""
-
-    def __init__(self, messages: list[str]):
-        self.messages = messages
-        super().__init__(f"GraphQL errors: {', '.join(messages)}")
 
 
 def get_session_with_retries() -> RateLimitedSession:
