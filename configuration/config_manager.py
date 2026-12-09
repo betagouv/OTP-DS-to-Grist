@@ -1,6 +1,7 @@
 import os
 import logging
 from cryptography.fernet import Fernet
+from configuration.exceptions import ConfigIncompleteError, ConfigNotFoundError
 from database.database_manager import DatabaseManager
 from grist.base_url import assert_base_url_allowed
 from grist.exceptions import (
@@ -20,18 +21,6 @@ REQUIRED_CONFIG_FIELDS = [
     "grist_doc_id",
     "grist_user_id",
 ]
-
-
-class ConfigNotFoundError(Exception):
-    """La configuration demandée est absente de la base de données."""
-
-
-class ConfigIncompleteError(Exception):
-    """La configuration est incomplète : un ou plusieurs champs requis manquent."""
-
-    def __init__(self, missing: list[str]):
-        self.missing = missing
-        super().__init__(f"Le champ {missing[0]} est requis")
 
 
 class ConfigManager:

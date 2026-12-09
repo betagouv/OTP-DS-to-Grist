@@ -31,11 +31,8 @@ from api.responses import (
     error_response,
     missing_config_response,
 )
-from configuration.config_manager import (
-    ConfigIncompleteError,
-    ConfigManager,
-    ConfigNotFoundError,
-)
+from configuration.config_manager import ConfigManager
+from configuration.exceptions import ConfigIncompleteError, ConfigNotFoundError
 from configuration.config_usage import ConfigUsage
 from database.models import OtpConfiguration, SyncLog, UserSchedule
 from database.session import SessionLocal
