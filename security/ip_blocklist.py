@@ -2,6 +2,8 @@ import ipaddress
 from collections.abc import Iterable, Mapping
 from datetime import timedelta
 
+from security.exceptions import SecurityValidationError
+
 BAN_BASE_SECONDS = 3600
 
 # `timedelta` sature à 999 999 999 jours : la serie reste non bornee en
@@ -92,7 +94,7 @@ def parse_whitelist(entries: Iterable[str]) -> tuple[object, ...]:
         try:
             networks.append(ipaddress.ip_network(entry))
         except ValueError as e:
-            raise ValueError(
+            raise SecurityValidationError(
                 f"Entrée invalide dans la liste blanche d'IP : {entry!r} ({e})"
             ) from e
 
@@ -196,7 +198,7 @@ def ban_duration(ban_count: int, base_seconds: int = BAN_BASE_SECONDS) -> timede
     `BAN_MAX_SECONDS` (~2,7 millions d'années).
     """
     if ban_count < 1:
-        raise ValueError(f"ban_count doit être >= 1, reçu {ban_count}")
+        raise SecurityValidationError(f"ban_count doit être >= 1, reçu {ban_count}")
     seconds = base_seconds * (2 ** (ban_count - 1)) ** 2
 
     return timedelta(seconds=min(seconds, BAN_MAX_SECONDS))

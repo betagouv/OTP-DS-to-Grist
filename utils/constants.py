@@ -1,13 +1,15 @@
 import os
 from dotenv import load_dotenv
 
+from utils.exceptions import EnvVariableMissingError
+
 load_dotenv()
 
 # Constantes partagées pour toute l'application
 
 DATABASE_URL: str = os.getenv("DATABASE_URL", "")
 if not DATABASE_URL:
-    raise ValueError(
+    raise EnvVariableMissingError(
         "DATABASE_URL environment variable is required for database operations"
     )
 
@@ -27,7 +29,7 @@ DEMARCHES_API_URL: str = "https://www.demarches-simplifiees.fr/api/v2/graphql"
 # par `grist/base_url.py` au chargement du module.
 GRIST_BASE_URL_WHITELIST: str = os.getenv("GRIST_BASE_URL_WHITELIST", "")
 if not GRIST_BASE_URL_WHITELIST:
-    raise ValueError(
+    raise EnvVariableMissingError(
         "GRIST_BASE_URL_WHITELIST environment variable is required "
         "(comma-separated list of allowed Grist domains)"
     )
@@ -70,15 +72,19 @@ IP_BLOCKLIST_WHITELIST: str = os.getenv("IP_BLOCKLIST_WHITELIST", "")
 
 HELP_LINK_FAQ: str = os.getenv("HELP_LINK_FAQ", "")
 if not HELP_LINK_FAQ:
-    raise ValueError("HELP_LINK_FAQ environment variable is required")
+    raise EnvVariableMissingError("HELP_LINK_FAQ environment variable is required")
 
 HELP_LINK_DN_TOKEN_API: str = os.getenv("HELP_LINK_DN_TOKEN_API", "")
 if not HELP_LINK_DN_TOKEN_API:
-    raise ValueError("HELP_LINK_DN_TOKEN_API environment variable is required")
+    raise EnvVariableMissingError(
+        "HELP_LINK_DN_TOKEN_API environment variable is required"
+    )
 
 HELP_LINK_GRIST_API_KEY: str = os.getenv("HELP_LINK_GRIST_API_KEY", "")
 if not HELP_LINK_GRIST_API_KEY:
-    raise ValueError("HELP_LINK_GRIST_API_KEY environment variable is required")
+    raise EnvVariableMissingError(
+        "HELP_LINK_GRIST_API_KEY environment variable is required"
+    )
 
 # Origine du serveur de dev Vite (front/), servant les assets en mode debug.
 # Lue aussi par front/vite.config.js ; par défaut, celle de Vite.

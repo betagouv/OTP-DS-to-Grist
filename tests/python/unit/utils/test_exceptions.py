@@ -7,6 +7,7 @@ from utils.exceptions import (
     OTPExternalAPIError,
     OTPRuntimeError,
     OTPValueError,
+    EnvVariableMissingError,
 )
 
 
@@ -14,7 +15,7 @@ class TestHierarchy:
     """Les classes communes héritent d'`OTPException`."""
 
     def test_common_exceptions_inherit_from_otp_exception(self):
-        for cls in (OTPValueError, OTPRuntimeError, OTPExternalAPIError):
+        for cls in (OTPValueError, OTPRuntimeError, OTPExternalAPIError, EnvVariableMissingError):
             assert issubclass(cls, OTPException)
 
     def test_otp_value_error_keeps_value_error_contract(self):
@@ -28,13 +29,14 @@ class TestCatch:
     """Une exception du projet est attrapable par sa racine et sa catégorie."""
 
     def test_otp_exception_catches_every_common_exception(self):
-        for cls in (OTPValueError, OTPRuntimeError, OTPExternalAPIError):
+        for cls in (OTPValueError, OTPRuntimeError, OTPExternalAPIError, EnvVariableMissingError):
             with pytest.raises(OTPException):
                 raise cls("boom")
 
     def test_existing_value_error_except_still_catches(self):
-        with pytest.raises(ValueError):
-            raise OTPValueError("boom")
+        for cls in (OTPValueError, EnvVariableMissingError):
+            with pytest.raises(ValueError):
+                raise cls("boom")
 
     def test_existing_runtime_error_except_still_catches(self):
         with pytest.raises(RuntimeError):

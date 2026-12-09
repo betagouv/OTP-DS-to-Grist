@@ -25,6 +25,7 @@ from dotenv import load_dotenv
 from sqlalchemy import create_engine, inspect
 from sqlalchemy.orm import Session
 
+from utils.exceptions import EnvVariableMissingError
 from database.models import (
     IpBlocklist,
     OtpConfigIp,
@@ -259,7 +260,9 @@ def _local_database_url() -> str:
     database_url = os.getenv("DATABASE_URL")
 
     if not database_url:
-        raise ValueError("DATABASE_URL non définie : impossible de cibler la base")
+        raise EnvVariableMissingError(
+            "DATABASE_URL non définie : impossible de cibler la base"
+        )
 
     # Même conversion que utils/constants.py : le projet utilise psycopg2
     return database_url.replace("postgresql://", "postgresql+psycopg2://", 1)
