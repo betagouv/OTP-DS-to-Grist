@@ -15,6 +15,7 @@ from sync.output_parser import (
 )
 from utils.log import SYNC_ERRORS_PREFIX, SYNC_LOG_VALUES_PREFIX, timestamped_error
 from sync.environment_config import build_environment
+from sync.exceptions import SyncSeriesAlreadyRunningError
 from sync.filters import build_filters_cache_key
 from sync.incremental import (
     dates_to_env,
@@ -64,10 +65,6 @@ ACCESS_CHECK_FIELDS = [
     "grist_api_key",
     "grist_doc_id",
 ]
-
-
-class SyncSeriesAlreadyRunningError(Exception):
-    """Une série de synchronisations est déjà en cours pour cet utilisateur et ce document."""
 
 
 class SyncManager:

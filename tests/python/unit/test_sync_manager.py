@@ -30,9 +30,9 @@ from grist.exceptions import (
 )
 from sync.filters import build_filters_cache_key
 from utils.log import SYNC_ERRORS_PREFIX
+from sync.exceptions import SyncSeriesAlreadyRunningError
 from sync.sync_manager import (
     SyncManager,
-    SyncSeriesAlreadyRunningError,
     missing_sync_fields,
 )
 

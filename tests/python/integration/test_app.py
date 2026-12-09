@@ -23,7 +23,7 @@ from grist.exceptions import (
 from grist.service_account import ResolvedGristKey
 from security.widget_token import WidgetTokenInvalidError, WidgetTokenUnavailableError
 from sync.scheduled_sync import DAILY_SYNC_JOB_ID
-from sync.sync_manager import SyncSeriesAlreadyRunningError
+from sync.exceptions import SyncSeriesAlreadyRunningError
 from tests.python.integration.conftest import FAKE_VITE_JS
 
 

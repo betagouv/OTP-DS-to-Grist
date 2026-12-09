@@ -6,6 +6,7 @@ import re
 import subprocess
 from datetime import datetime, timezone
 
+from sync.exceptions import SyncLogValuesParseError
 from utils.log import SYNC_ERRORS_PREFIX, SYNC_LOG_VALUES_PREFIX, timestamped_error
 
 
@@ -124,10 +125,6 @@ def _parse_error_count(line: str) -> int | None:
         return int(parts[1].strip())
     except (ValueError, IndexError):
         return None
-
-
-class SyncLogValuesParseError(Exception):
-    """Valeurs de fin de sync présentes dans la sortie mais illisibles."""
 
 
 def _parse_sync_log_values(line: str) -> dict | None:
