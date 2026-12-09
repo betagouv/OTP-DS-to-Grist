@@ -39,8 +39,14 @@ def build_test_database_url(database_url: str) -> str:
     return test_url.render_as_string(hide_password=False)
 
 
-def main() -> int:
-    """Lance les tests de ce dossier sur la base de test dérivée du service `db`."""
+def main() -> None:
+    """Lance les tests de ce dossier sur la base de test dérivée du service `db`.
+
+    Le code de retour de pytest est transmis à `sys.exit`, pas renvoyé : une
+    tâche poe de type `script` ignore la valeur de retour de l'appelable, un
+    simple `return` laisserait `poe test-db` (et donc la CI) en succès même
+    quand des tests échouent.
+    """
     load_dotenv()
     database_url = os.getenv(DOCKER_DATABASE_URL_ENV)
 
@@ -49,4 +55,4 @@ def main() -> int:
 
     os.environ[TEST_DATABASE_URL_ENV] = build_test_database_url(database_url)
 
-    return pytest.main([TESTS_DIR])
+    sys.exit(pytest.main([TESTS_DIR]))

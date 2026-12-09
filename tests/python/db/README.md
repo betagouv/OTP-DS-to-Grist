@@ -48,3 +48,5 @@ Pour cibler une autre base : `TEST_DATABASE_URL=postgresql://…/<nom>_test pyte
 
 Le job `test-db` de `.github/workflows/ci.yml` lance `poe test-db` sur une base
 jetable, avec des identifiants fixes définis dans le workflow (non secrets).
+Le runner transmet le code de retour de pytest à la CI (`sys.exit`), donc un
+test en échec fait échouer le job.
