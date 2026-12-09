@@ -1,6 +1,6 @@
 """Exceptions du domaine configuration."""
 
-from utils.exceptions import OTPException
+from utils.exceptions import OTPException, OTPValueError
 
 
 class OTPConfigurationException(OTPException):
@@ -17,3 +17,15 @@ class ConfigIncompleteError(OTPConfigurationException):
     def __init__(self, missing: list[str]):
         self.missing = missing
         super().__init__(f"Le champ {missing[0]} est requis")
+
+
+class ConfigEnvMissingError(OTPConfigurationException, OTPValueError):
+    """Variable d'environnement requise non définie (ex. ENCRYPTION_KEY)."""
+
+
+class ConfigEncryptionError(OTPConfigurationException, OTPValueError):
+    """Échec du chiffrement ou du déchiffrement d'une valeur de configuration."""
+
+
+class ConfigPersistenceError(OTPConfigurationException):
+    """Échec de lecture ou d'écriture de la configuration en base."""

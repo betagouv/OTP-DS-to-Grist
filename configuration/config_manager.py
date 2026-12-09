@@ -1,7 +1,13 @@
 import os
 import logging
 from cryptography.fernet import Fernet
-from configuration.exceptions import ConfigIncompleteError, ConfigNotFoundError
+from configuration.exceptions import (
+    ConfigEncryptionError,
+    ConfigEnvMissingError,
+    ConfigIncompleteError,
+    ConfigNotFoundError,
+    ConfigPersistenceError,
+)
 from database.database_manager import DatabaseManager
 from grist.base_url import assert_base_url_allowed
 from grist.exceptions import (
@@ -42,7 +48,7 @@ class ConfigManager:
         key = os.getenv("ENCRYPTION_KEY")
 
         if not key:
-            raise ValueError('"ENCRYPTION_KEY" non définie')
+            raise ConfigEnvMissingError('"ENCRYPTION_KEY" non définie')
 
         return key
 
@@ -58,7 +64,7 @@ class ConfigManager:
 
             return f.encrypt(value.encode()).decode()
         except Exception as e:
-            raise ValueError(
+            raise ConfigEncryptionError(
                 f"Échec du chiffrement : {str(e)}. \
                 Vérifiez la clé de chiffrement ou la valeur fournie."
             )
@@ -75,7 +81,7 @@ class ConfigManager:
 
             return f.decrypt(value.encode()).decode()
         except Exception as e:
-            raise ValueError(
+            raise ConfigEncryptionError(
                 f"Échec du déchiffrement : {str(e)}. \
                 Vérifiez la clé de chiffrement ou la valeur fournie."
             )
@@ -208,7 +214,7 @@ class ConfigManager:
         try:
             with conn.cursor() as cursor:
                 if not grist_user_id or not grist_doc_id:
-                    raise Exception("No grist user id or doc id")
+                    raise ConfigPersistenceError("No grist user id or doc id")
 
                 cursor.execute(
                     """
@@ -237,7 +243,7 @@ class ConfigManager:
         except Exception as e:
             logger.error(f"Erreur lors du chargement depuis la base: {str(e)}")
             conn.close()
-            raise Exception(str(e))
+            raise ConfigPersistenceError(str(e))
         finally:
             conn.close()
 
@@ -283,7 +289,7 @@ class ConfigManager:
         except Exception as e:
             logger.error(f"Erreur lors du chargement depuis la base: {str(e)}")
             conn.close()
-            raise Exception(str(e))
+            raise ConfigPersistenceError(str(e))
         finally:
             conn.close()
 

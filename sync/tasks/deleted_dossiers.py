@@ -7,6 +7,7 @@ et raison_suppression dans Grist.
 """
 
 from dn.client import get_deleted_dossiers
+from sync.exceptions import SyncTaskError
 from utils.log import log, log_error
 
 COLUMN_ID = "dossiers_supprimes_DN"
@@ -35,7 +36,7 @@ def check_deleted_dossiers(client, table_id, demarche_number, deleted_since=None
     )
 
     if not _ensure_deletion_columns(client, table_id):
-        raise RuntimeError(
+        raise SyncTaskError(
             f"Colonnes de suppression impossibles à créer dans la table {table_id}"
         )
 
@@ -123,7 +124,7 @@ def _mark_deleted_in_grist(client, table_id, grist_dict, deleted_dossiers):
 
     # Échec signalé à l'appelant : le repère `deleted_since` ne doit pas avancer,
     # sinon ces suppressions ne seraient jamais redemandées à DN.
-    raise RuntimeError(
+    raise SyncTaskError(
         f"PATCH Grist en échec ({len(records)} dossiers à marquer supprimés) : "
         f"{response.status_code} - {response.text}"
     )

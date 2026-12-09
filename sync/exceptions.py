@@ -1,6 +1,6 @@
 """Exceptions du domaine synchronisation."""
 
-from utils.exceptions import OTPException
+from utils.exceptions import OTPException, OTPRuntimeError, OTPValueError
 
 
 class OTPSyncException(OTPException):
@@ -13,3 +13,11 @@ class SyncLogValuesParseError(OTPSyncException):
 
 class SyncSeriesAlreadyRunningError(OTPSyncException):
     """Une série de synchronisations est déjà en cours pour cet utilisateur et ce document."""
+
+
+class SyncTaskError(OTPSyncException, OTPRuntimeError):
+    """Échec d'une tâche de niveau démarche (lecture ou écriture Grist)."""
+
+
+class SyncEnvConfigError(OTPSyncException, OTPValueError):
+    """Clés manquantes dans la configuration transmise au sous-processus."""
