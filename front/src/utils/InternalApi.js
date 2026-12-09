@@ -12,6 +12,12 @@ const ROUTES = {
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' }
 
+// L'identifiant de configuration ne se transmet qu'en query string
+const withConfigId = (route, otpConfigId) =>
+  otpConfigId === undefined || otpConfigId === null
+    ? route
+    : `${route}?otp_config_id=${otpConfigId}`
+
 // Message d'erreur renvoyé par le serveur ({ message }), s'il y en a un lisible
 const readServerMessage = async (response) => {
   try {
@@ -40,15 +46,18 @@ class InternalApi {
   }
 
   saveConfig(config) {
-    return request(ROUTES.CONFIG, {
+    // En édition, l'identifiant part en query, jamais dans le corps
+    const { otp_config_id, ...body } = config
+
+    return request(withConfigId(ROUTES.CONFIG, otp_config_id), {
       method: 'POST',
       headers: JSON_HEADERS,
-      body: JSON.stringify(config)
+      body: JSON.stringify(body)
     })
   }
 
   deleteConfig(otpConfigId) {
-    return request(`${ROUTES.CONFIG}/${otpConfigId}`, {
+    return request(withConfigId(ROUTES.CONFIG, otpConfigId), {
       method: 'DELETE'
     })
   }
@@ -56,11 +65,10 @@ class InternalApi {
   // forceFullSync : synchro complète (tous les dossiers redemandés à DN) ;
   // n'est envoyé que s'il est demandé, l'API le considérant faux par défaut
   startSync(otpConfigId, { forceFullSync = false } = {}) {
-    return request(ROUTES.START_SYNC, {
+    return request(withConfigId(ROUTES.START_SYNC, otpConfigId), {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify({
-        otp_config_id: otpConfigId,
         ...(forceFullSync && { force_full_sync: true })
       })
     })
@@ -71,10 +79,12 @@ class InternalApi {
   }
 
   testConnection(body) {
-    return request(ROUTES.TEST_CONNECTION, {
+    const { otp_config_id, ...rest } = body
+
+    return request(withConfigId(ROUTES.TEST_CONNECTION, otp_config_id), {
       method: 'POST',
       headers: JSON_HEADERS,
-      body: JSON.stringify(body)
+      body: JSON.stringify(rest)
     })
   }
 
@@ -93,18 +103,14 @@ class InternalApi {
   }
 
   enableSchedule(otpConfigId) {
-    return request(ROUTES.SCHEDULE, {
-      method: 'POST',
-      headers: JSON_HEADERS,
-      body: JSON.stringify({ otp_config_id: otpConfigId })
+    return request(withConfigId(ROUTES.SCHEDULE, otpConfigId), {
+      method: 'POST'
     })
   }
 
   disableSchedule(otpConfigId) {
-    return request(ROUTES.SCHEDULE, {
-      method: 'DELETE',
-      headers: JSON_HEADERS,
-      body: JSON.stringify({ otp_config_id: otpConfigId })
+    return request(withConfigId(ROUTES.SCHEDULE, otpConfigId), {
+      method: 'DELETE'
     })
   }
 }

@@ -1,4 +1,3 @@
-import logging
 import time
 from datetime import datetime, timezone
 
@@ -218,7 +217,7 @@ class TestRequetesEnEchec:
             get(client, "/__blocklist-test__/requete-invalide")
         assert store.applied == ["203.0.113.9"]
 
-    def test_heure_de_fin_de_ban_est_exacte(self, store, client, caplog):
+    def test_heure_de_fin_de_ban_est_exacte(self, store, client, capsys):
         """
         L'heure de fin de bannissement est renvoyée en UTC.
 
@@ -231,7 +230,7 @@ class TestRequetesEnEchec:
 
         assert store.applied == ["203.0.113.9"]
 
-        message = caplog.records[-1].getMessage()
+        message = capsys.readouterr().out.splitlines()[-1]
         fin_affichee = datetime.fromisoformat(
             message.split("jusqu'au ")[1].split(" après")[0]
         )
@@ -368,18 +367,20 @@ class TestBaseEnDefaut:
         assert get(client, "/.env").status_code == 500
 
     def test_verification_impossible_journalisee_une_fois(
-        self, store, client, monkeypatch, caplog
+        self, store, client, monkeypatch, capsys
     ):
         monkeypatch.setattr(store, "is_banned", _database_failure)
 
         get(client, "/.env")
 
-        [record] = _error_records(caplog)
-        assert record.getMessage() == (
-            f"Vérification du bannissement impossible pour l'IP {_IP} : "
-            "base de données en défaut"
-        )
-        assert record.exc_info is not None
+        lignes = [
+            line
+            for line in capsys.readouterr().out.splitlines()
+            if "Vérification du bannissement impossible" in line
+        ]
+        assert len(lignes) == 1
+        assert f"IP {_IP}" in lignes[0]
+        assert "base de données en défaut" in lignes[0]
 
     def test_verification_impossible_sous_api_en_json(self, store, client, monkeypatch):
         monkeypatch.setattr(store, "is_banned", _database_failure)
@@ -398,18 +399,21 @@ class TestBaseEnDefaut:
         assert get(client, "/.env").status_code == 500
 
     def test_ban_non_enregistre_journalise_une_fois(
-        self, store, client, monkeypatch, caplog
+        self, store, client, monkeypatch, capsys
     ):
         monkeypatch.setattr(store, "apply_ban", _database_failure)
 
         for _ in range(IP_BLOCKLIST_THRESHOLD):
             get(client, "/.env")
 
-        [record] = _error_records(caplog)
-        assert record.getMessage() == (
-            f"Bannissement de l'IP {_IP} non enregistré : base de données en défaut"
-        )
-        assert record.exc_info is not None
+        lignes = [
+            line
+            for line in capsys.readouterr().out.splitlines()
+            if "Bannissement de l'IP" in line and "non enregistré" in line
+        ]
+        assert len(lignes) == 1
+        assert f"IP {_IP}" in lignes[0]
+        assert "base de données en défaut" in lignes[0]
 
 
 class TestMenageDesCompteurs:
@@ -451,8 +455,3 @@ class TestMenageDesCompteurs:
 def _database_failure(ip):
     """Remplace une méthode du store : la base est injoignable."""
     raise OperationalError("SELECT 1", {}, Exception("connexion refusée"))
-
-
-def _error_records(caplog):
-    """Enregistrements de log de niveau erreur ou plus."""
-    return [record for record in caplog.records if record.levelno >= logging.ERROR]

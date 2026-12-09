@@ -52,7 +52,10 @@ def authorize_request(
         return _error_response("Jeton widget invalide", 401)
 
     data = request.get_json(silent=True) or {}
-    otp_config_id = _requested_config_id(request)
+    try:
+        otp_config_id = _requested_config_id(request)
+    except ValueError:
+        return _error_response("otp_config_id invalide ou ambigu", 400)
     try:
         config = (
             config_manager.load_config_by_id(otp_config_id)
@@ -104,6 +107,11 @@ def authorize_request(
     if config is not None and not _config_matches_identity(config, identity):
         return _error_response("Forbidden", 403)
 
+    # Config autorisée pour cette requête : les routes l'utilisent telle quelle,
+    # sans relire d'identifiant depuis le corps.
+    g.authorized_config = config
+    g.requested_config_id = otp_config_id
+
     if identity.get("readOnly") is True:
         return _error_response("Accès éditeur requis", 403)
 
@@ -123,6 +131,16 @@ def authorize_request(
     return None
 
 
+def request_authorized_config() -> tuple[dict | None, int | None]:
+    """Configuration autorisée par le hook pour la requête en cours.
+
+    Retourne (config, identifiant demandé) : la config vaut None si aucun
+    identifiant n'était demandé ou si aucune configuration ne correspond ;
+    l'identifiant vaut alors None (400) ou l'identifiant demandé (404).
+    """
+    return g.get("authorized_config"), g.get("requested_config_id")
+
+
 # --- Helpers privés ---
 
 
@@ -135,20 +153,32 @@ def _is_exempt(request: Request) -> bool:
 
 
 def _requested_config_id(request: Request) -> int | None:
-    """Identifiant de configuration porté par la route, les arguments ou le corps."""
-    view_args = request.view_args or {}
-    if view_args.get("otp_config_id") is not None:
-        return view_args["otp_config_id"]
+    """Identifiant de configuration de la requête, porté uniquement par la query.
+
+    Lève ValueError si la valeur est illisible ou si un identifiant est aussi
+    présent dans le corps : le corps n'est jamais une source d'identifiant,
+    une telle requête ne doit pas passer sans contrôle d'identité.
+    """
+    data = request.get_json(silent=True) or {}
+    if data.get("otp_config_id") is not None:
+        raise ValueError("otp_config_id présent dans le corps")
 
     raw_id = request.args.get("otp_config_id")
-    if raw_id is None:
-        data = request.get_json(silent=True) or {}
-        raw_id = data.get("otp_config_id")
 
-    try:
-        return int(raw_id)
-    except (TypeError, ValueError):
+    if raw_id is None:
         return None
+
+    return _as_int(raw_id)
+
+
+def _as_int(raw_id: Any) -> int:
+    """Entier porté par une source d'identifiant ; ValueError si ce n'en est pas un."""
+    if isinstance(raw_id, bool) or not isinstance(raw_id, (int, float, str)):
+        raise ValueError(f"otp_config_id non entier : {raw_id!r}")
+    if isinstance(raw_id, float) and not raw_id.is_integer():
+        raise ValueError(f"otp_config_id non entier : {raw_id!r}")
+
+    return int(raw_id)
 
 
 def _stored_base_url_for_identity(

@@ -3,7 +3,6 @@ Application Flask pour la synchronisation Démarches Simplifiées vers Grist
 """
 
 import json
-import logging
 import os
 import re
 import threading
@@ -27,7 +26,11 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.exceptions import HTTPException, InternalServerError
 
-from api.responses import config_not_found_response, error_response
+from api.responses import (
+    config_not_found_response,
+    error_response,
+    missing_config_response,
+)
 from configuration.config_manager import (
     ConfigIncompleteError,
     ConfigManager,
@@ -61,7 +64,7 @@ from security.ip_blocklist import (
     should_ignore_path,
 )
 from security.ip_blocklist_store import IpBlocklistStore
-from security.widget_auth import authorize_request
+from security.widget_auth import authorize_request, request_authorized_config
 from sync.scheduled_sync import (
     DAILY_SYNC_JOB_ID,
     register_daily_sync_job,
@@ -75,6 +78,7 @@ from sync.sync_manager import (
     missing_sync_fields,
 )
 from utils.formatter import to_local_iso
+from utils.log import log, log_error
 from utils.constants import (
     CHANGELOG_PATH,
     GITHUB_CHANGELOG_BASE_URL,
@@ -106,9 +110,7 @@ app.secret_key = os.environ.get("FLASK_SECRET_KEY", "dev-key-change-in-productio
 
 init_live_tracking(app, sync_manager)
 
-# Configuration du logging pour Flask
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+# Journalisation via utils/log.py (print stdout), comme le reste du projet
 
 # Protection anti-scanner : bannie les IP qui produisent trop de réponses 4xx.
 # Les compteurs vivent en mémoire, les bannissements en base :
@@ -186,9 +188,9 @@ def _mark_configs_used(otp_config_ids: Iterable[int]) -> None:
 
     try:
         config_usage.mark_used(client_ip, otp_config_ids)
-    except Exception:
-        logger.exception(
-            "Utilisation des configurations non enregistrée pour l'IP %s", client_ip
+    except Exception as e:
+        log_error(
+            f"Utilisation des configurations non enregistrée pour l'IP {client_ip} : {e}"
         )
 
 
@@ -207,17 +209,16 @@ def check_banned_ip() -> tuple[Response, int] | None:
 
     try:
         g.ip_banned = ip_blocklist_store.is_banned(client_ip)
-    except SQLAlchemyError:
+    except SQLAlchemyError as e:
         # Sans la base, l'IP ne peut être ni refusée ni autorisée
-        logger.exception(
-            "Vérification du bannissement impossible pour l'IP %s : "
-            "base de données en défaut",
-            client_ip,
+        log_error(
+            f"Vérification du bannissement impossible pour l'IP {client_ip} : "
+            f"base de données en défaut ({e})"
         )
         abort(500)
 
     if g.ip_banned:
-        logger.warning("Requête refusée : IP bannie %s", client_ip)
+        log(f"Requête refusée : IP bannie {client_ip}")
         return jsonify({"error": "Forbidden"}), 403
 
     return None
@@ -272,22 +273,20 @@ def check_and_count_ip(response: Response) -> Response:
     if hits >= IP_BLOCKLIST_THRESHOLD:
         try:
             banned_until = ip_blocklist_store.apply_ban(client_ip)
-        except SQLAlchemyError:
+        except SQLAlchemyError as e:
             # Une erreur levée après la route serait journalisée une seconde
             # fois par Flask : la réponse 500 est donc renvoyée directement
-            logger.exception(
-                "Bannissement de l'IP %s non enregistré : base de données en défaut",
-                client_ip,
+            log_error(
+                f"Bannissement de l'IP {client_ip} non enregistré : "
+                f"base de données en défaut ({e})"
             )
             return _server_error_response()
 
         banned_until_local = banned_until.astimezone()
 
-        logger.warning(
-            "IP bannie jusqu'au %s après %d hits dans la fenêtre : %s",
-            banned_until_local,
-            hits,
-            client_ip,
+        log(
+            f"IP bannie jusqu'au {banned_until_local} après {hits} hits "
+            f"dans la fenêtre : {client_ip}"
         )
 
     return response
@@ -312,7 +311,7 @@ def _shutdown_background_tasks() -> None:
 if not scheduler.running:
     scheduler.start()
     register_daily_sync_job(sync_manager)
-    logger.info("Scheduler APScheduler démarré au chargement du module")
+    log("Scheduler APScheduler démarré au chargement du module")
     # Pas atexit.register : à la sortie, Python attend la fin des threads du
     # pool (qui exécutent alors toute la file) avant les handlers atexit.
     # threading._register_atexit (API privée) passe avant cette attente, et
@@ -381,7 +380,7 @@ def index():
 @app.route("/wip")
 def wip() -> Response:
     """Ancienne adresse du front Vue, redirigée temporairement vers l'accueil."""
-    logger.warning("[REDIRECTION /wip] Accès à /wip, redirigé vers /")
+    log("[REDIRECTION /wip] Accès à /wip, redirigé vers /")
     return redirect(url_for("index"))
 
 
@@ -451,10 +450,11 @@ def api_config():
             grist_doc_id = submitted_config.get("grist_doc_id")
             grist_api_key = submitted_config.get("grist_api_key")
             grist_base_url = submitted_config.get("grist_base_url")
-            otp_config_id = submitted_config.get("otp_config_id")
+            # En édition, l'identifiant vient de la query, jamais du corps
+            _, otp_config_id = request_authorized_config()
 
             existing_config = None
-            if otp_config_id:
+            if otp_config_id is not None:
                 # Édition : charger la config existante pour vérifier son appartenance
                 existing_config = config_manager.load_config_by_id(otp_config_id)
 
@@ -521,37 +521,43 @@ def api_config():
         except ConfigNotFoundError:
             raise
         except Exception as e:
-            logger.error(f"Erreur lors de la sauvegarde: {str(e)}")
+            log_error(f"Erreur lors de la sauvegarde: {e}")
             return jsonify(
                 {"success": False, "message": "Erreur interne lors de la sauvegarde."}
             ), 500
 
 
-@app.route("/api/config/<int:otp_config_id>", methods=["DELETE"])
-def api_delete_config(otp_config_id):
+@app.route("/api/config", methods=["DELETE"])
+def api_delete_config():
     """API pour supprimer une configuration"""
     db = SessionLocal()
 
+    _, requested_config_id = request_authorized_config()
+    if requested_config_id is None:
+        return missing_config_response(None, "otp_config_id is required")
+
     try:
         # Trouver la configuration
-        otp_config = db.query(OtpConfiguration).filter_by(id=otp_config_id).first()
+        otp_config = (
+            db.query(OtpConfiguration).filter_by(id=requested_config_id).first()
+        )
 
         if not otp_config:
-            return config_not_found_response(otp_config_id)
+            return config_not_found_response(requested_config_id)
 
         # Supprimer la configuration (les FK sont gérées automatiquement)
         db.delete(otp_config)
         db.commit()
 
-        logger.info(f"Configuration supprimée: {otp_config_id}")
+        log(f"Configuration supprimée: {requested_config_id}")
         return jsonify(
             {"success": True, "message": "Configuration supprimée avec succès"}
         )
 
     except Exception as e:
         db.rollback()
-        logger.error(
-            f"Erreur lors de la suppression de la configuration {otp_config_id}: {str(e)}"
+        log_error(
+            f"Erreur lors de la suppression de la configuration {requested_config_id}: {e}"
         )
         return jsonify(
             {"success": False, "message": "Erreur interne lors de la suppression"}
@@ -567,17 +573,19 @@ def api_schedule():
 
     try:
         if request.method == "GET":
-            otp_config_id = request.args.get("otp_config_id")
-            if not otp_config_id:
+            _, requested_config_id = request_authorized_config()
+            if requested_config_id is None:
                 return jsonify(
                     {"success": False, "message": "otp_config_id is required"}
                 ), 400
 
             # Trouver la configuration
-            otp_config = db.query(OtpConfiguration).filter_by(id=otp_config_id).first()
+            otp_config = (
+                db.query(OtpConfiguration).filter_by(id=requested_config_id).first()
+            )
 
             if not otp_config:
-                return config_not_found_response(otp_config_id)
+                return config_not_found_response(requested_config_id)
 
             # Vérifier si le planning existe et est activé
             schedule = (
@@ -598,19 +606,21 @@ def api_schedule():
                 }
             )
 
-        data = request.get_json()
-        otp_config_id = data.get("otp_config_id")
-
-        if not otp_config_id:
-            return jsonify(
-                {"success": False, "message": "otp_config_id is required"}
-            ), 400
+        # La configuration visée est celle autorisée par le hook
+        # d'authentification ; l'ID n'est jamais relu depuis le corps.
+        server_config, requested_config_id = request_authorized_config()
+        if server_config is None:
+            return missing_config_response(
+                requested_config_id, "otp_config_id is required"
+            )
 
         # Trouver la configuration
-        otp_config = db.query(OtpConfiguration).filter_by(id=otp_config_id).first()
+        otp_config = (
+            db.query(OtpConfiguration).filter_by(id=requested_config_id).first()
+        )
 
         if not otp_config:
-            return config_not_found_response(otp_config_id)
+            return config_not_found_response(requested_config_id)
 
         if request.method == "POST":
             if not otp_config.grist_api_key:
@@ -646,7 +656,7 @@ def api_schedule():
 
     except Exception as e:
         db.rollback()
-        logger.error(f"Erreur dans api_schedule: {str(e)}")
+        log_error(f"Erreur dans api_schedule: {e}")
         return jsonify(
             {"success": False, "message": "Une erreur interne est survenue."}
         ), 500
@@ -667,32 +677,23 @@ def api_test_connection():
     if connection_type == "demarches":
         api_token = data.get("api_token")
         demarche_number = data.get("demarche_number")
-        otp_config_id = data.get("otp_config_id")
 
         if not api_token:
-            if otp_config_id:
-                try:
-                    config = config_manager.load_config_by_id(otp_config_id)
-                except ConfigNotFoundError:
-                    raise
-                except Exception:
-                    logger.error(
-                        f"Configuration introuvable pour otp_config_id={otp_config_id}"
-                    )
-                    return jsonify(
-                        {"success": False, "message": "Configuration introuvable"}
-                    ), 500
-                api_token = config.get("ds_api_token", "")
+            # Repli sur la configuration autorisée par le hook d'authentification
+            config, requested_config_id = request_authorized_config()
+            api_token = (config or {}).get("ds_api_token", "")
+            if not api_token and config is not None:
+                return error_response("Token API non fourni", 400)
             if not api_token:
-                return jsonify(
-                    {"success": False, "message": "Token API non fourni"}
-                ), 400
+                return missing_config_response(
+                    requested_config_id, "Token API non fourni"
+                )
 
         try:
             demarche = require_demarche_access(api_token, demarche_number)
         except DemarcheAccessError as error:
             if isinstance(error, DnUnavailableError):
-                logger.error(
+                log_error(
                     f"Test de l'API Démarche Numérique impossible : {error.__cause__ or error}"
                 )
             success, message, title = False, str(error), None
@@ -703,28 +704,21 @@ def api_test_connection():
         api_key = data.get("api_key")
         base_url = data.get("base_url")
         doc_id = data.get("doc_id")
-        otp_config_id = data.get("otp_config_id")
 
         if not api_key:
-            if otp_config_id:
-                try:
-                    config = config_manager.load_config_by_id(otp_config_id)
-                except ConfigNotFoundError:
-                    raise
-                except Exception:
-                    logger.error(
-                        f"Configuration introuvable pour otp_config_id={otp_config_id}"
-                    )
-                    return jsonify(
-                        {"success": False, "message": "Configuration introuvable"}
-                    ), 500
-                api_key = config.get("grist_api_key", "")
-                base_url = base_url or config.get("grist_base_url", "")
-                doc_id = doc_id or config.get("grist_doc_id", "")
+            # Repli sur la configuration autorisée par le hook d'authentification
+            config, requested_config_id = request_authorized_config()
+            api_key = (config or {}).get("grist_api_key", "")
+            base_url = base_url or (config or {}).get("grist_base_url", "")
+            doc_id = doc_id or (config or {}).get("grist_doc_id", "")
+
+            if not api_key and config is not None:
+                return error_response("Clé API Grist non fourni", 400)
+
             if not api_key:
-                return jsonify(
-                    {"success": False, "message": "Clé API Grist non fourni"}
-                ), 400
+                return missing_config_response(
+                    requested_config_id, "Clé API Grist non fourni"
+                )
 
         title = None
         success, message = check_grist_key(base_url, api_key, doc_id)
@@ -740,19 +734,16 @@ def api_test_connection():
 def api_groups():
     """API pour récupérer les groupes instructeurs"""
     try:
-        otp_config_id = request.args.get("otp_config_id")
-        if not otp_config_id:
-            return error_response("otp_config_id requis", 400)
+        config, requested_config_id = request_authorized_config()
+        if config is None:
+            return missing_config_response(requested_config_id, "otp_config_id requis")
 
-        config = config_manager.load_config_by_id(otp_config_id)
         groups = get_groups(config["ds_api_token"], config["demarche_number"])
 
         return jsonify(groups)
 
-    except ConfigNotFoundError:
-        raise
     except Exception as e:
-        logger.error(f"Erreur lors de la récupération des groupes : {str(e)}")
+        log_error(f"Erreur lors de la récupération des groupes : {e}")
         return error_response(
             "Erreur lors de la récupération des groupes", 400
         )
@@ -813,8 +804,8 @@ def api_sync_log_latest_by_demarche():
         )
 
     except Exception as e:
-        logger.error(
-            f"Erreur lors de la lecture des dernières synchronisations par démarche: {str(e)}"
+        log_error(
+            f"Erreur lors de la lecture des dernières synchronisations par démarche: {e}"
         )
         return jsonify({"success": False, "message": "Erreur interne du serveur"}), 500
     finally:
@@ -825,14 +816,15 @@ def api_sync_log_latest_by_demarche():
 def api_start_sync():
     """API pour démarrer la synchronisation - Version sécurisée"""
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True) or {}
 
-        # Utiliser l'ID de config fourni
-        otp_config_id = data.get("otp_config_id")
-        if not otp_config_id:
-            return jsonify(
-                {"success": False, "message": "ID de configuration requis"}
-            ), 400
+        # La configuration exécutée est celle autorisée par le hook
+        # d'authentification ; l'ID n'est jamais relu depuis le corps.
+        server_config, requested_config_id = request_authorized_config()
+        if server_config is None:
+            return missing_config_response(
+                requested_config_id, "ID de configuration requis"
+            )
         # Synchro complète demandée par l'utilisateur : booléen strict, pour
         # qu'une valeur mal formée ne lance pas une synchro incrémentale
         force_full_sync = data.get("force_full_sync", False)
@@ -840,8 +832,6 @@ def api_start_sync():
             return jsonify(
                 {"success": False, "message": "force_full_sync doit être un booléen"}
             ), 400
-
-        server_config = config_manager.load_config_by_id(otp_config_id)
 
         # Validation simple de la configuration serveur
         missing_fields = missing_sync_fields(server_config)
@@ -874,7 +864,7 @@ def api_start_sync():
     except ConfigNotFoundError:
         raise
     except Exception as e:
-        logger.error(f"Erreur lors du démarrage de la synchronisation: {str(e)}")
+        log_error(f"Erreur lors du démarrage de la synchronisation: {e}")
         return jsonify({"success": False, "message": "Erreur interne du serveur"}), 500
 
 
@@ -931,8 +921,8 @@ def api_start_sync_all():
             }
         ), 409
     except Exception as e:
-        logger.error(
-            f"Erreur lors du démarrage de la synchronisation de toutes les démarches: {str(e)}"
+        log_error(
+            f"Erreur lors du démarrage de la synchronisation de toutes les démarches: {e}"
         )
         return jsonify({"success": False, "message": "Erreur interne du serveur"}), 500
 
