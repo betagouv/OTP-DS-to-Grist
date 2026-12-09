@@ -7,9 +7,8 @@ import requests
 
 import grist.base_url
 from grist.exceptions import GristBaseUrlNotAllowedError
+from security.exceptions import WidgetTokenInvalidError, WidgetTokenUnavailableError
 from security.widget_token import (
-    WidgetTokenInvalidError,
-    WidgetTokenUnavailableError,
     clear_validation_cache,
     decode_widget_token_identity,
     extract_widget_token,

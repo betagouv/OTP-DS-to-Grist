@@ -20,6 +20,7 @@ import time
 import requests
 
 from grist.base_url import assert_base_url_allowed
+from security.exceptions import WidgetTokenInvalidError, WidgetTokenUnavailableError
 
 WIDGET_TOKEN_HEADER = "X-Grist-Widget-Token"
 BASE_URL_HEADER = "X-Grist-Base-Url"
@@ -32,18 +33,6 @@ VALIDATION_CACHE_TTL_SECONDS = 60
 TOKEN_VALIDATION_TIMEOUT_SECONDS = 5
 
 _TOKEN_CACHE: dict[str, tuple[dict, float]] = {}
-
-
-class WidgetTokenError(Exception):
-    """Erreur de base liée au jeton widget."""
-
-
-class WidgetTokenInvalidError(WidgetTokenError):
-    """Jeton absent, illisible, refusé par Grist, expiré ou d'un autre document."""
-
-
-class WidgetTokenUnavailableError(WidgetTokenError):
-    """Grist n'a pas pu vérifier le jeton (réseau, timeout, erreur serveur)."""
 
 
 def extract_widget_token(headers) -> str | None:
