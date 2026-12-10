@@ -239,13 +239,20 @@ watch(() => props.existingConfig, async (config) => {
         <h5 class="fr-mt-3w fr-mb-0">
           Renseignez les informations de votre démarche numérique
         </h5>
+        <!--
+          Jeton masqué en CSS, pas en type="password" :
+          un champ password réclame un champ login pour l'accessibilité
+          & déclencherait la proposition de sauvegarde de Chrome
+        -->
         <DsfrInput
           v-model="inputDNToken"
           :error-message="dnErrorMessage"
           data-test-id="dn-token"
+          class="otp-input-token"
           label-visible
           :placeholder="dnTokenPlaceholder"
-          type="password"
+          type="text"
+          autocomplete="off"
           required
           @input="handleDNInputsChange"
         >

@@ -125,6 +125,22 @@ describe('Add demarche button', () => {
     expect(button.exists()).toBe(true)
   })
 
+  it('wraps the UI in a real <form> whose native submit is prevented', async () => {
+    const wrapper = mount(OTPForm, {
+      global: { stubs: { GristFormSection: true, DNFormSection: true } }
+    })
+    await new Promise(process.nextTick)
+    await wrapper.vm.$nextTick()
+
+    const form = wrapper.find('form')
+    expect(form.exists()).toBe(true)
+    expect(form.attributes('novalidate')).toBeDefined()
+
+    const event = new Event('submit', { bubbles: true, cancelable: true })
+    form.element.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+  })
+
   it('is disabled when hasUnsavedSection is true', async () => {
     globalThis.getGristContext.mockResolvedValue(mockContext)
     globalThis.fetch = vi.fn().mockResolvedValue({

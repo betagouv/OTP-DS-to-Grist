@@ -210,7 +210,7 @@ describe('Grist form section', () => {
     })
 
     await wrapper.setProps({ existingConfig: { grist_base_url: 'https://new-url.com', has_grist_key: false } })
-    const input = wrapper.find('input[type="password"]')
+    const input = wrapper.find('[data-test-id="grist-token"]')
 
     expect(input.attributes('placeholder')).toBe('Saisissez votre clé grist')
   })
@@ -243,7 +243,7 @@ describe('Grist form section', () => {
     await wrapper.setProps({ existingConfig: null })
     await wrapper.vm.$nextTick()
 
-    const input = wrapper.find('input[type="password"]')
+    const input = wrapper.find('[data-test-id="grist-token"]')
     expect(wrapper.vm.activeAccordion).toBe(0)
     expect(input.attributes('placeholder')).toBe('Saisissez votre clé grist')
   })
@@ -273,7 +273,7 @@ describe('Grist form section', () => {
     })
     await wrapper.vm.$nextTick()
 
-    const input = wrapper.find('input[type="password"]')
+    const input = wrapper.find('[data-test-id="grist-token"]')
     expect(input.attributes('placeholder')).toMatch(/\*{3,}/)
     expect(wrapper.vm.activeAccordion).toBe(-1)
   })
