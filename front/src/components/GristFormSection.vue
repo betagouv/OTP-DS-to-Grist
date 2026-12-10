@@ -165,13 +165,20 @@ defineExpose({
           <h5 class="fr-mt-3w fr-mb-0">
             Renseignez votre clé API Grist
           </h5>
+          <!--
+            Jeton masqué en CSS, pas en type="password" :
+            un champ password réclame un champ login pour l'accessibilité
+            & déclencherait la proposition de sauvegarde de Chrome
+          -->
           <DsfrInput
             v-model="inputGristToken"
             :error-message="gristTokenErrorMessage"
             data-test-id="grist-token"
+            class="otp-input-token"
             label-visible
             :placeholder="gristTokenPlaceholder"
-            type="password"
+            type="text"
+            autocomplete="off"
             required
             @input="handleGristInputChange"
           >
