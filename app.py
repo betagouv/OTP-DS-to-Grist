@@ -325,6 +325,8 @@ def api_config():
             grist_base_url = submitted_config.get("grist_base_url")
             # En édition, l'identifiant vient de la query, jamais du corps
             _, otp_config_id = request_authorized_config()
+            # save_config distingue édition et création par cet identifiant
+            submitted_config["otp_config_id"] = otp_config_id
 
             existing_config = None
             if otp_config_id is not None:

@@ -320,6 +320,35 @@ class TestEndpoints:
         assert "ne peut pas être modifiée" in data["message"]
 
     @patch.object(ConfigManager, "save_config")
+    @patch.object(ConfigManager, "load_config_by_id")
+    def test_api_config_update_passes_query_id_to_save_config(
+        self, mock_load, mock_save, client
+    ):
+        """L'identifiant de la query parvient à save_config : sans lui, une
+        édition est traitée comme une création et exige les jetons."""
+        mock_load.return_value = {
+            "grist_user_id": "userA",
+            "grist_doc_id": "docA",
+            "grist_base_url": "https://grist.test.com/api",
+        }
+        mock_save.return_value = 1
+
+        # Corps envoyé par le widget : les jetons déjà stockés restent vides
+        response = client.post(
+            "/api/config?otp_config_id=1",
+            json={
+                "ds_api_token": "",
+                "demarche_number": "12345",
+                "grist_base_url": "",
+                "grist_api_key": "",
+                "filter_statuses": "en_construction",
+            },
+        )
+
+        assert response.status_code == 200
+        assert mock_save.call_args[0][0]["otp_config_id"] == 1
+
+    @patch.object(ConfigManager, "save_config")
     def test_api_config_insert_base_url_hors_liste_bad_request(
         self, mock_save, client
     ):
