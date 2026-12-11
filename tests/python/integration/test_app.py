@@ -1571,7 +1571,7 @@ class TestErrorHandling:
         assert data_resp["success"] is False
         assert "required" in data_resp["message"]
 
-    @patch("app.SessionLocal")
+    @patch("api.config.SessionLocal")
     def test_api_delete_config_success(self, mock_session, client):
         """Test suppression de configuration réussie"""
         mock_db = mock_session.return_value
@@ -1589,7 +1589,7 @@ class TestErrorHandling:
         mock_db.delete.assert_called_once_with(mock_config)
         mock_db.commit.assert_called_once()
 
-    @patch("app.SessionLocal")
+    @patch("api.config.SessionLocal")
     def test_api_delete_config_not_found(self, mock_session, client):
         """Test suppression de configuration inexistante"""
         mock_db = mock_session.return_value
@@ -2115,7 +2115,7 @@ class TestWidgetAuth:
         assert response.status_code == 500
         assert response.get_json()["message"] == "Configuration indisponible"
 
-    @patch("app.SessionLocal")
+    @patch("api.config.SessionLocal")
     def test_missing_config_reaches_the_route(self, mock_session, client, monkeypatch):
         """Une configuration absente n'est pas une erreur de chargement : la route répond 404."""
         mock_session.return_value.query.return_value.filter_by.return_value.first.\

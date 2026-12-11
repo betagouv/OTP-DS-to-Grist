@@ -1,5 +1,5 @@
 """
-Application Flask pour la synchronisation Démarches Simplifiées vers Grist
+Application Flask pour la synchronisation Démarche Numérique vers Grist
 """
 
 import json
@@ -352,45 +352,6 @@ def api_config():
             return jsonify(
                 {"success": False, "message": "Erreur interne lors de la sauvegarde."}
             ), 500
-
-
-@app.route("/api/config", methods=["DELETE"])
-def api_delete_config():
-    """API pour supprimer une configuration"""
-    db = SessionLocal()
-
-    _, requested_config_id = request_authorized_config()
-    if requested_config_id is None:
-        return missing_config_response(None, "otp_config_id is required")
-
-    try:
-        # Trouver la configuration
-        otp_config = (
-            db.query(OtpConfiguration).filter_by(id=requested_config_id).first()
-        )
-
-        if not otp_config:
-            return config_not_found_response(requested_config_id)
-
-        # Supprimer la configuration (les FK sont gérées automatiquement)
-        db.delete(otp_config)
-        db.commit()
-
-        log(f"Configuration supprimée: {requested_config_id}")
-        return jsonify(
-            {"success": True, "message": "Configuration supprimée avec succès"}
-        )
-
-    except Exception as e:
-        db.rollback()
-        log_error(
-            f"Erreur lors de la suppression de la configuration {requested_config_id}: {e}"
-        )
-        return jsonify(
-            {"success": False, "message": "Erreur interne lors de la suppression"}
-        ), 500
-    finally:
-        db.close()
 
 
 @app.route("/api/schedule", methods=["GET", "POST", "DELETE"])
