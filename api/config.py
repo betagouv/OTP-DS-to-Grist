@@ -8,15 +8,16 @@ import time
 
 from flask import Blueprint, g, jsonify, request
 
-from api.extensions import config_manager, mark_configs_used
+from api.extensions import config_manager, mark_configs_used, scheduler
 from api.responses import config_not_found_response, missing_config_response
 from configuration.config_manager import (
     ConfigIncompleteError,
     ConfigManager,
     ConfigNotFoundError,
 )
-from database.models import OtpConfiguration
+from database.models import OtpConfiguration, UserSchedule
 from database.session import SessionLocal
+from sync.scheduled_sync import DAILY_SYNC_JOB_ID
 from grist.base_url import (
     GristBaseUrlImmutableError,
     GristBaseUrlNotAllowedError,
@@ -211,6 +212,55 @@ def save_config():
         return jsonify(
             {"success": False, "message": "Erreur interne lors de la sauvegarde."}
         ), 500
+
+
+@config_routes.get("/schedule")
+def get_schedule():
+    """État de la synchro automatique d'une configuration (identifiant en query)."""
+    db = SessionLocal()
+
+    try:
+        _, requested_config_id = request_authorized_config()
+        if requested_config_id is None:
+            return jsonify(
+                {"success": False, "message": "otp_config_id is required"}
+            ), 400
+
+        # Trouver la configuration
+        otp_config = (
+            db.query(OtpConfiguration).filter_by(id=requested_config_id).first()
+        )
+
+        if not otp_config:
+            return config_not_found_response(requested_config_id)
+
+        # Vérifier si le planning existe et est activé
+        schedule = (
+            db.query(UserSchedule).filter_by(otp_config_id=otp_config.id).first()
+        )
+
+        enabled = schedule.enabled if schedule else False
+
+        # Un seul job quotidien pour tous les plannings activés
+        job = scheduler.get_job(DAILY_SYNC_JOB_ID) if enabled else None
+        next_run = job.next_run_time.isoformat() if job and job.next_run_time else None
+
+        return jsonify(
+            {
+                "success": True,
+                "enabled": enabled,
+                "next_run": next_run,
+            }
+        )
+
+    except Exception as e:
+        db.rollback()
+        log_error(f"Erreur dans get_schedule: {e}")
+        return jsonify(
+            {"success": False, "message": "Une erreur interne est survenue."}
+        ), 500
+    finally:
+        db.close()
 
 
 # --- Helpers privés ---

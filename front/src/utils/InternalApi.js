@@ -4,6 +4,7 @@ const ROUTES = {
   CONFIG: '/api/config',
   GROUPS: '/api/groups',
   SCHEDULE: '/api/schedule',
+  CONFIG_SCHEDULE: '/api/config/schedule',
   START_SYNC: '/api/start-sync',
   START_SYNC_ALL: '/api/start-sync-all',
   SYNC_LOG_LATEST_BY_DEMARCHE: '/api/sync-log/latest-by-demarche',
@@ -104,7 +105,7 @@ class InternalApi {
   }
 
   getSchedule(otpConfigId) {
-    return request(`${ROUTES.SCHEDULE}?otp_config_id=${otpConfigId}`)
+    return request(`${ROUTES.CONFIG_SCHEDULE}?otp_config_id=${otpConfigId}`)
   }
 
   enableSchedule(otpConfigId) {

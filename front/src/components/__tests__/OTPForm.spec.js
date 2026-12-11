@@ -330,7 +330,7 @@ describe('Auto-save scenario: DN filled before Grist', () => {
 
       if (String(url).includes('/api/test-connection')) return respond({ success: true, title: 'Démarche test' })
       if (String(url).includes('/api/groups')) return respond([])
-      if (String(url).includes('/api/schedule')) return respond({ success: true, enabled: false })
+      if (String(url).includes('/schedule')) return respond({ success: true, enabled: false })
       if (String(url).startsWith('/api/config') && method === 'POST') return respond({ success: true, otp_config_id: 1 })
       if (String(url).startsWith('/api/config')) {
         configLoads += 1

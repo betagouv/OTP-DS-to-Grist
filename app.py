@@ -61,7 +61,7 @@ from security.ip_blocklist import (
 )
 from security.ip_blocklist_store import IpBlocklistStore
 from security.widget_auth import authorize_request, request_authorized_config
-from sync.scheduled_sync import DAILY_SYNC_JOB_ID, register_daily_sync_job
+from sync.scheduled_sync import register_daily_sync_job
 from sync.live_tracking import init_live_tracking
 from sync.sync_manager import (
     SyncSeriesAlreadyRunningError,
@@ -244,46 +244,12 @@ def handle_http_exception(e: HTTPException):
     return error_response(str(e.description), int(e.code or 500))
 
 
-@app.route("/api/schedule", methods=["GET", "POST", "DELETE"])
+@app.route("/api/schedule", methods=["POST", "DELETE"])
 def api_schedule():
     """API pour gérer les plannings de synchronisation"""
     db = SessionLocal()
 
     try:
-        if request.method == "GET":
-            _, requested_config_id = request_authorized_config()
-            if requested_config_id is None:
-                return jsonify(
-                    {"success": False, "message": "otp_config_id is required"}
-                ), 400
-
-            # Trouver la configuration
-            otp_config = (
-                db.query(OtpConfiguration).filter_by(id=requested_config_id).first()
-            )
-
-            if not otp_config:
-                return config_not_found_response(requested_config_id)
-
-            # Vérifier si le planning existe et est activé
-            schedule = (
-                db.query(UserSchedule).filter_by(otp_config_id=otp_config.id).first()
-            )
-
-            enabled = schedule.enabled if schedule else False
-
-            # Un seul job quotidien pour tous les plannings activés
-            job = scheduler.get_job(DAILY_SYNC_JOB_ID) if enabled else None
-            next_run = job.next_run_time.isoformat() if job and job.next_run_time else None
-
-            return jsonify(
-                {
-                    "success": True,
-                    "enabled": enabled,
-                    "next_run": next_run,
-                }
-            )
-
         # La configuration visée est celle autorisée par le hook
         # d'authentification ; l'ID n'est jamais relu depuis le corps.
         server_config, requested_config_id = request_authorized_config()
