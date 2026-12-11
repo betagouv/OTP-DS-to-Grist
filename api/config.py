@@ -24,6 +24,7 @@ from database.session import SessionLocal
 from dn.client import (
     DemarcheAccessError,
     DnUnavailableError,
+    get_groups,
     require_demarche_access,
 )
 from sync.scheduled_sync import DAILY_SYNC_JOB_ID
@@ -428,6 +429,25 @@ def test_connection():
         ), 400
 
     return jsonify({"success": success, "message": message, "title": title})
+
+
+@config_routes.get("/groups")
+def list_groups():
+    """Groupes instructeurs de la démarche de la configuration visée."""
+    try:
+        config, requested_config_id = request_authorized_config()
+        if config is None:
+            return missing_config_response(requested_config_id, "otp_config_id requis")
+
+        groups = get_groups(config["ds_api_token"], config["demarche_number"])
+
+        return jsonify(groups)
+
+    except Exception as e:
+        log_error(f"Erreur lors de la récupération des groupes : {e}")
+        return error_response(
+            "Erreur lors de la récupération des groupes", 400
+        )
 
 
 # --- Helpers privés ---

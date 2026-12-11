@@ -56,7 +56,7 @@ const mockFetchRoutes = ({ schedule = { success: true, enabled: false }, groups 
 
   globalThis.fetch = vi.fn((url) => {
     if (String(url).includes('/schedule')) return respond(schedule)
-    if (String(url).includes('/api/groups')) return respond(groups)
+    if (String(url).includes('/api/config/groups')) return respond(groups)
 
     return respond({ success: true })
   })

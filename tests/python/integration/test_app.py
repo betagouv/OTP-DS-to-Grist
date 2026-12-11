@@ -639,7 +639,7 @@ class TestEndpoints:
         mock_load.assert_not_called()
 
     @patch.object(ConfigManager, "load_config_by_id")
-    @patch("app.get_groups")
+    @patch("api.config.get_groups")
     def test_api_groups_otp_config_id_mode(self, mock_groups, mock_load, client):
         """Test de récupération des groupes en mode otp_config_id"""
         mock_load.return_value = {
@@ -654,7 +654,7 @@ class TestEndpoints:
             (2, "Groupe Instructeur B"),
         ]
 
-        response = client.get("/api/groups?otp_config_id=789")
+        response = client.get("/api/config/groups?otp_config_id=789")
         assert response.status_code == 200
 
         data = json.loads(response.data)
@@ -673,7 +673,7 @@ class TestEndpoints:
         """Test de récupération des groupes avec otp_config_id inexistant"""
         mock_load.side_effect = ConfigNotFoundError("Configuration non trouvée (id=999)")
 
-        response = client.get("/api/groups?otp_config_id=999")
+        response = client.get("/api/config/groups?otp_config_id=999")
         assert response.status_code == 404
 
         data = json.loads(response.data)
@@ -682,7 +682,7 @@ class TestEndpoints:
 
     def test_api_groups_no_params_400(self, client):
         """Test de récupération des groupes sans aucun paramètre"""
-        response = client.get("/api/groups")
+        response = client.get("/api/config/groups")
         assert response.status_code == 400
 
         data = json.loads(response.data)
@@ -1843,7 +1843,7 @@ class TestWidgetAuth:
         ("get", "/api/config/schedule?otp_config_id=7"),
         ("post", "/api/start-sync"),
         ("post", "/api/config/test"),
-        ("get", "/api/groups?otp_config_id=7"),
+        ("get", "/api/config/groups?otp_config_id=7"),
     ]
 
     @pytest.mark.parametrize("method,path", PROTECTED)

@@ -40,7 +40,6 @@ from database.models import SyncLog
 # Le schéma de la base est appliqué par les migrations Alembic
 # (database/migrations/README.md), jamais créé par ce module
 from database.session import SessionLocal
-from dn.client import get_groups
 from security.ip_blocklist import (
     is_whitelisted,
     parse_whitelist,
@@ -232,25 +231,6 @@ def handle_http_exception(e: HTTPException):
     if not request.path.startswith("/api/"):
         return e
     return error_response(str(e.description), int(e.code or 500))
-
-
-@app.route("/api/groups")
-def api_groups():
-    """API pour récupérer les groupes instructeurs"""
-    try:
-        config, requested_config_id = request_authorized_config()
-        if config is None:
-            return missing_config_response(requested_config_id, "otp_config_id requis")
-
-        groups = get_groups(config["ds_api_token"], config["demarche_number"])
-
-        return jsonify(groups)
-
-    except Exception as e:
-        log_error(f"Erreur lors de la récupération des groupes : {e}")
-        return error_response(
-            "Erreur lors de la récupération des groupes", 400
-        )
 
 
 @app.route("/api/sync-log/latest-by-demarche", methods=["GET"])
