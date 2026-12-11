@@ -339,7 +339,7 @@ describe('InternalApi', () => {
   })
 
   describe('getGroups', () => {
-    it('calls GET /api/groups with otp_config_id and maps groups', async () => {
+    it('calls GET /api/config/groups with otp_config_id and maps groups', async () => {
       globalThis.fetch.mockResolvedValue({
         ok: true,
         json: () => Promise.resolve([[1, 'Groupe A'], [3, 'Groupe C']])
@@ -347,7 +347,7 @@ describe('InternalApi', () => {
 
       const result = await api.getGroups(7)
 
-      expect(globalThis.fetch).toHaveBeenCalledWith('/api/groups?otp_config_id=7')
+      expect(globalThis.fetch).toHaveBeenCalledWith('/api/config/groups?otp_config_id=7')
       expect(result).toEqual([
         { number: 1, label: 'Groupe A' },
         { number: 3, label: 'Groupe C' }

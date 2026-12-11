@@ -2,7 +2,7 @@ import { apiFetch } from './apiClient'
 
 const ROUTES = {
   CONFIG: '/api/config',
-  GROUPS: '/api/groups',
+  GROUPS: '/api/config/groups',
   SCHEDULE: '/api/config/schedule',
   START_SYNC: '/api/start-sync',
   START_SYNC_ALL: '/api/start-sync-all',
