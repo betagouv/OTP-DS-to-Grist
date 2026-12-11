@@ -60,27 +60,28 @@ from utils.constants import (
     VITE_DEV_ORIGIN,
 )
 
-# Chargement des variables d'environnement
+# Fabrique de l'application
+
 load_dotenv()
 
-# Configuration de l'application Flask
 app = Flask(__name__)
 
 app.secret_key = os.environ.get("FLASK_SECRET_KEY", "dev-key-change-in-production-2024")
 
 init_live_tracking(app, sync_manager)
 
-# Blueprints api/ (les autres routes /api/... restent dans ce fichier en
-# attendant leur déplacement, ticket #662)
+# Toutes les routes /api/ vivent dans les blueprints api/ (ticket #662)
 app.register_blueprint(config_routes)
 app.register_blueprint(sync_routes)
 
-# Protection anti-scanner : bannie les IP qui produisent trop de réponses 4xx.
+# État anti-scanner : bannit les IP qui produisent trop de réponses 4xx.
 # Les compteurs vivent en mémoire, les bannissements en base :
 # voir le dossier `security/`.
 ip_blocklist_store = IpBlocklistStore(cache_ttl=IP_BLOCKLIST_CACHE_TTL_SECONDS)
 ip_blocklist_whitelist = parse_whitelist(IP_BLOCKLIST_WHITELIST.split(","))
 ip_blocklist_hits: dict[str, list[float]] = {}
+
+# Hooks
 
 @app.before_request
 def check_banned_ip() -> tuple[Response, int] | None:
@@ -180,7 +181,7 @@ def check_and_count_ip(response: Response) -> Response:
     return response
 
 
-# Routes Flask
+# Pages, rendu et erreurs
 
 @app.context_processor
 def inject_app_info():
@@ -250,31 +251,7 @@ def vite_asset(entry: str = "src/main.js") -> dict[str, str | None]:
 
 app.jinja_env.globals["vite_asset"] = vite_asset
 
-# --- Fonctions privées ---
-
-
-def _blocklist_target_ip() -> str | None:
-    """
-    Adresse IP à prendre en compte pour la blocklist.
-
-    Retourne None si elle n'est pas exploitable ou si elle est en liste
-    blanche, pour que les deux hooks partagent exactement le même filtre.
-    """
-    client_ip = resolve_client_ip(request.headers)
-
-    if client_ip is None or is_whitelisted(client_ip, ip_blocklist_whitelist):
-        return None
-
-    return client_ip
-
-
-def _server_error_response() -> Response:
-    """
-    Réponse 500, au même format que celle d'une erreur non rattrapée
-    (JSON sous /api, page HTML ailleurs).
-    """
-    return app.make_response(handle_http_exception(InternalServerError()))
-
+# Cycle de vie du scheduler
 
 def _shutdown_background_tasks() -> None:
     """
@@ -301,6 +278,32 @@ if not scheduler.running:
     # threading._register_atexit (API privée) passe avant cette attente, et
     # avant le handler du pool, enregistré plus tôt (ordre inverse).
     threading._register_atexit(_shutdown_background_tasks)
+
+
+# --- Fonctions privées ---
+
+
+def _blocklist_target_ip() -> str | None:
+    """
+    Adresse IP à prendre en compte pour la blocklist.
+
+    Retourne None si elle n'est pas exploitable ou si elle est en liste
+    blanche, pour que les deux hooks partagent exactement le même filtre.
+    """
+    client_ip = resolve_client_ip(request.headers)
+
+    if client_ip is None or is_whitelisted(client_ip, ip_blocklist_whitelist):
+        return None
+
+    return client_ip
+
+
+def _server_error_response() -> Response:
+    """
+    Réponse 500, au même format que celle d'une erreur non rattrapée
+    (JSON sous /api, page HTML ailleurs).
+    """
+    return app.make_response(handle_http_exception(InternalServerError()))
 
 
 def _version_info() -> dict[str, str]:
