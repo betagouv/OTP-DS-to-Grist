@@ -8,8 +8,12 @@ import pytest
 import requests
 
 import app as app_module
-from app import ConfigManager, sync_manager
-from configuration.config_manager import ConfigIncompleteError, ConfigNotFoundError
+from app import sync_manager
+from configuration.config_manager import (
+    ConfigIncompleteError,
+    ConfigManager,
+    ConfigNotFoundError,
+)
 from dn.client import DemarcheNoAccessError, DnUnavailableError
 from grist.base_url import GristBaseUrlImmutableError, GristBaseUrlNotAllowedError
 from grist.client import GristClient
@@ -823,7 +827,7 @@ class TestApiConfigResolveGristKey:
         """La clé stockée est celle du compte de service créé."""
         mock_save.return_value = 42
         with patch(
-            "app.resolve_grist_api_key",
+            "api.config.resolve_grist_api_key",
             return_value=ResolvedGristKey("sa-key", "user@example.com", True),
         ) as mock_resolve:
             response = client.post("/api/config", json=self._payload())
@@ -842,7 +846,7 @@ class TestApiConfigResolveGristKey:
     def test_service_accounts_not_enabled_returns_400(self, mock_save, client):
         """Comptes de service non activés -> 400 explicite, rien n'est sauvegardé."""
         with patch(
-            "app.resolve_grist_api_key",
+            "api.config.resolve_grist_api_key",
             side_effect=ServiceAccountsNotEnabledError(
                 "Les comptes de service ne sont pas activés sur cette instance "
                 "Grist : activez GRIST_ENABLE_SERVICE_ACCOUNTS côté serveur."
@@ -860,7 +864,7 @@ class TestApiConfigResolveGristKey:
     def test_insufficient_access_returns_400(self, mock_save, client):
         """Clé utilisateur non propriétaire du document -> 400 explicite."""
         with patch(
-            "app.resolve_grist_api_key",
+            "api.config.resolve_grist_api_key",
             side_effect=GristKeyInsufficientAccessError("editors"),
         ):
             response = client.post("/api/config", json=self._payload())
@@ -875,7 +879,7 @@ class TestApiConfigResolveGristKey:
     def test_update_without_key_does_not_resolve(self, mock_save, client):
         """Update sans clé fournie -> pas de résolution, la clé en base est gardée."""
         mock_save.return_value = 7
-        with patch("app.resolve_grist_api_key") as mock_resolve:
+        with patch("api.config.resolve_grist_api_key") as mock_resolve:
             response = client.post(
                 "/api/config?otp_config_id=7", json=self._payload(grist_api_key="")
             )

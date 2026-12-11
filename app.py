@@ -39,11 +39,7 @@ from api.responses import (
     missing_config_response,
 )
 from api.sync import sync_routes
-from configuration.config_manager import (
-    ConfigIncompleteError,
-    ConfigManager,
-    ConfigNotFoundError,
-)
+from configuration.config_manager import ConfigNotFoundError
 from database.models import OtpConfiguration, SyncLog, UserSchedule
 # Le schéma de la base est appliqué par les migrations Alembic
 # (database/migrations/README.md), jamais créé par ce module
@@ -54,16 +50,7 @@ from dn.client import (
     get_groups,
     require_demarche_access,
 )
-from grist.base_url import (
-    GristBaseUrlImmutableError,
-    GristBaseUrlNotAllowedError
-)
-from grist.service_account import (
-    ServiceAccountsNotEnabledError,
-    check_grist_key,
-    resolve_grist_api_key,
-)
-from grist.utils import GristKeyAccessError
+from grist.service_account import check_grist_key
 from security.ip_blocklist import (
     is_whitelisted,
     parse_whitelist,
@@ -255,103 +242,6 @@ def handle_http_exception(e: HTTPException):
     if not request.path.startswith("/api/"):
         return e
     return error_response(str(e.description), int(e.code or 500))
-
-
-@app.route("/api/config", methods=["POST"])
-def api_config():
-    """API pour la gestion de la configuration"""
-    if request.method == "POST":
-        try:
-            submitted_config = request.get_json()
-
-            submitted_config = ConfigManager.normalize_config(submitted_config)
-
-            identity = g.get("widget_identity")
-            if identity:
-                submitted_config["grist_user_id"] = str(identity.get("userId", ""))
-                submitted_config["grist_doc_id"] = str(identity.get("docId", ""))
-
-            grist_user_id = submitted_config.get("grist_user_id")
-            grist_doc_id = submitted_config.get("grist_doc_id")
-            grist_api_key = submitted_config.get("grist_api_key")
-            grist_base_url = submitted_config.get("grist_base_url")
-            # En édition, l'identifiant vient de la query, jamais du corps
-            _, otp_config_id = request_authorized_config()
-            # save_config distingue édition et création par cet identifiant
-            submitted_config["otp_config_id"] = otp_config_id
-
-            existing_config = None
-            if otp_config_id is not None:
-                # Édition : charger la config existante pour vérifier son appartenance
-                existing_config = config_manager.load_config_by_id(otp_config_id)
-
-                # Les IDs user/doc doivent correspondre à ceux du jeton
-                if (
-                    existing_config.get("grist_user_id") != grist_user_id
-                    or existing_config.get("grist_doc_id") != grist_doc_id
-                ):
-                    return jsonify({"success": False, "message": "Forbidden"}), 403
-
-            # Une clé d'utilisateur est remplacée par la clé d'un compte de
-            # service créé pour l'occasion et rattaché au document en propriétaire.
-            grist_user_email = None
-            service_account_created = False
-            if grist_api_key:
-                base_url = (
-                    grist_base_url
-                    or (existing_config or {}).get("grist_base_url")
-                    or ""
-                )
-                resolved_key = resolve_grist_api_key(
-                    base_url, grist_api_key, grist_doc_id or ""
-                )
-                submitted_config["grist_api_key"] = resolved_key.api_key
-                # Conserver l'email du propriétaire de la clé d'origine, pas
-                # celui du compte de service.
-                grist_user_email = resolved_key.owner_email
-                service_account_created = resolved_key.service_account_created
-
-            saved_id = config_manager.save_config(
-                submitted_config, grist_user_email=grist_user_email
-            )
-            if otp_config_id:
-                message = "Configuration mise à jour avec succès"
-            else:
-                # Noter que l'IP de la requête utilise cette configuration
-                mark_configs_used([saved_id])
-                message = "Configuration sauvegardée avec succès"
-
-            return jsonify(
-                {
-                    "success": True,
-                    "message": message,
-                    "otp_config_id": saved_id,
-                    "service_account_created": service_account_created,
-                }
-            )
-
-        except GristBaseUrlImmutableError:
-            return jsonify(
-                {
-                    "success": False,
-                    "message": "L'URL de base Grist ne peut pas être modifiée",
-                }
-            ), 403
-        except GristBaseUrlNotAllowedError as e:
-            return jsonify({"success": False, "message": str(e)}), 400
-        except ConfigIncompleteError as e:
-            return jsonify({"success": False, "message": str(e)}), 400
-        except ServiceAccountsNotEnabledError as e:
-            return jsonify({"success": False, "message": str(e)}), 400
-        except GristKeyAccessError as e:
-            return jsonify({"success": False, "message": str(e)}), 400
-        except ConfigNotFoundError:
-            raise
-        except Exception as e:
-            log_error(f"Erreur lors de la sauvegarde: {e}")
-            return jsonify(
-                {"success": False, "message": "Erreur interne lors de la sauvegarde."}
-            ), 500
 
 
 @app.route("/api/schedule", methods=["GET", "POST", "DELETE"])
