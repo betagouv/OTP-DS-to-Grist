@@ -60,7 +60,7 @@ const loadConfig = async () => {
     const data = await api.getConfig(context.params)
     serverConfigs.value = data.configs || []
     loadFailed.value = false
-    emit('config-loaded')
+    emit('config-loaded', serverConfigs.value)
   } catch {
     loadFailed.value = true
     configError.value = 'Erreur lors du chargement de la configuration'

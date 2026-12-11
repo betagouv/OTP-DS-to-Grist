@@ -213,6 +213,27 @@ describe('InternalApi', () => {
     })
   })
 
+  describe('getLatestSyncsByDocument', () => {
+    it('calls GET /api/sync/latest/by-document and returns json', async () => {
+      const response = { success: true, syncs: [] }
+      globalThis.fetch.mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve(response)
+      })
+
+      const result = await api.getLatestSyncsByDocument()
+
+      expect(globalThis.fetch).toHaveBeenCalledWith('/api/sync/latest/by-document')
+      expect(result).toEqual(response)
+    })
+
+    it('throws on non-ok response', async () => {
+      globalThis.fetch.mockResolvedValue({ ok: false, status: 500 })
+
+      await expect(api.getLatestSyncsByDocument()).rejects.toThrow('Erreur HTTP 500')
+    })
+  })
+
   describe('testConnection', () => {
     it('calls POST /api/test-connection with body', async () => {
       globalThis.fetch.mockResolvedValue({
