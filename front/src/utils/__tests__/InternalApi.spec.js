@@ -21,7 +21,7 @@ describe('InternalApi', () => {
 
       await api.getLatestSyncsByDemarche()
 
-      expect(apiFetch).toHaveBeenCalledWith('/api/sync-log/latest-by-demarche')
+      expect(apiFetch).toHaveBeenCalledWith('/api/sync/latest/by-demarche')
     })
   })
 
@@ -193,7 +193,7 @@ describe('InternalApi', () => {
   })
 
   describe('getLatestSyncsByDemarche', () => {
-    it('calls GET /api/sync-log/latest-by-demarche and returns json', async () => {
+    it('calls GET /api/sync/latest/by-demarche and returns json', async () => {
       const response = { success: true, syncs: [] }
       globalThis.fetch.mockResolvedValue({
         ok: true,
@@ -202,7 +202,7 @@ describe('InternalApi', () => {
 
       const result = await api.getLatestSyncsByDemarche()
 
-      expect(globalThis.fetch).toHaveBeenCalledWith('/api/sync-log/latest-by-demarche')
+      expect(globalThis.fetch).toHaveBeenCalledWith('/api/sync/latest/by-demarche')
       expect(result).toEqual(response)
     })
 

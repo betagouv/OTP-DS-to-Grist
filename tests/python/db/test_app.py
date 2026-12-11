@@ -29,7 +29,7 @@ def _add_config(db_session) -> int:
 
 
 class TestApiSyncLogLatestByDemarche:
-    """GET /api/sync-log/latest-by-demarche : requête sur la table sync_logs réelle"""
+    """GET /api/sync/latest/by-demarche : requête sur la table sync_logs réelle"""
 
     def _latest_syncs(self, app_module, monkeypatch, otp_config_ids):
         monkeypatch.setattr(
@@ -40,9 +40,11 @@ class TestApiSyncLogLatestByDemarche:
                 for otp_config_id in otp_config_ids
             ],
         )
-        with app_module.app.test_request_context("/api/sync-log/latest-by-demarche"):
+        from api.sync import latest_by_demarche
+
+        with app_module.app.test_request_context("/api/sync/latest/by-demarche"):
             g.widget_identity = {"userId": "userA", "docId": "docA"}
-            response = app_module.api_sync_log_latest_by_demarche()
+            response = latest_by_demarche()
 
         return {
             sync["otp_config_id"]: sync for sync in json.loads(response.data)["syncs"]

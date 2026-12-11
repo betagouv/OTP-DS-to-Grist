@@ -77,7 +77,7 @@ describe('useSyncHistory', () => {
 
     await useSyncHistory().fetchHistory([{ otp_config_id: 1 }])
 
-    expect(globalThis.fetch).toHaveBeenCalledWith('/api/sync-log/latest-by-demarche')
+    expect(globalThis.fetch).toHaveBeenCalledWith('/api/sync/latest/by-demarche')
   })
 
   it('falls back to the document history when no config is saved', async () => {

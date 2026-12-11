@@ -6,7 +6,7 @@ const ROUTES = {
   SCHEDULE: '/api/config/schedule',
   START_SYNC: '/api/sync',
   START_SYNC_ALL: '/api/sync/all',
-  SYNC_LOG_LATEST_BY_DEMARCHE: '/api/sync-log/latest-by-demarche',
+  SYNC_LOG_LATEST_BY_DEMARCHE: '/api/sync/latest/by-demarche',
   SYNC_LATEST_BY_DOCUMENT: '/api/sync/latest/by-document',
   TEST_CONNECTION: '/api/config/test'
 }
