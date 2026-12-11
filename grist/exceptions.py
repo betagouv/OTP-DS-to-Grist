@@ -5,6 +5,8 @@ du service Grist héritent aussi d'`OTPExternalAPIError`, et les règles interne
 de validation de l'URL de base d'`OTPValueError` (donc de `ValueError`).
 """
 
+import json
+
 import requests
 
 from utils.exceptions import (
@@ -47,6 +49,11 @@ class GristKeyNoAccessError(GristKeyAccessError):
         super().__init__("Clé API sans accès au document Grist")
         self.status_code = status_code
         self.response_text = response_text
+
+    @property
+    def detail(self) -> str:
+        """Détail de l'erreur renvoyée par Grist (champ `error` du corps JSON)."""
+        return _error_detail_from_text(self.response_text)
 
 
 class GristKeyInsufficientAccessError(GristKeyAccessError):
@@ -109,3 +116,15 @@ def _error_detail(response: requests.Response) -> str:
         return str(body["error"])
 
     return str(response.text)[:200]
+
+
+def _error_detail_from_text(text: str) -> str:
+    """Champ `error` d'un corps JSON d'erreur Grist, sinon début du corps."""
+    try:
+        body = json.loads(text)
+    except (TypeError, ValueError):
+        body = None
+    if isinstance(body, dict) and body.get("error"):
+        return str(body["error"])
+
+    return text[:200]

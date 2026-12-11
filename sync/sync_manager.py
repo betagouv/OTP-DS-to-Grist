@@ -30,7 +30,12 @@ from database.session import SessionLocal
 from configuration.config_manager import ConfigManager
 from dn.client import require_demarche_access
 from dn.exceptions import DemarcheAccessError, DnUnavailableError
-from grist.exceptions import GristKeyAccessError, GristUnavailableError
+from grist.exceptions import (
+    GristKeyInsufficientAccessError,
+    GristKeyNoAccessError,
+    GristUnavailableError,
+)
+from grist.service_account import SERVICE_ACCOUNT_EXPIRED_MESSAGE
 from grist.utils import require_owner_access
 from utils.constants import (
     DATABASE_URL,
@@ -642,16 +647,35 @@ def _access_refusal(config: dict[str, Any]) -> tuple[str, int] | None:
                 grist_api_key,
                 str(config.get("grist_doc_id") or ""),
             )
-        except GristKeyAccessError as error:
-            if isinstance(error, GristUnavailableError):
-                return (
-                    f"{error} : l'accès de la clé API Grist au document "
-                    "n'a pas pu être vérifié.",
-                    EXIT_CODE_GRIST_READ_ERROR,
-                )
+        except GristUnavailableError as error:
+            return (
+                f"{error} : l'accès de la clé API Grist au document "
+                "n'a pas pu être vérifié.",
+                EXIT_CODE_GRIST_READ_ERROR,
+            )
+
+        except GristKeyNoAccessError as error:
+            # Compte de service expiré : 401 « Service Account has expired »
+            if error.status_code == 401 and "expired" in error.response_text.lower():
+                return (SERVICE_ACCOUNT_EXPIRED_MESSAGE, EXIT_CODE_EXTERNAL_API_ERROR)
+
+            http_detail = (
+                f" (HTTP {error.status_code} : {error.detail})"
+                if error.status_code
+                else ""
+            )
+            return (
+                "La clé API Grist enregistrée n'a pas accès "
+                f"au document Grist{http_detail}.",
+                EXIT_CODE_EXTERNAL_API_ERROR,
+            )
+
+        except GristKeyInsufficientAccessError as error:
+            access_level = error.access_level or "inconnu"
             return (
                 "La clé API Grist enregistrée n'a pas les droits "
-                "de propriétaire sur le document Grist.",
+                "de propriétaire sur le document Grist "
+                f"(niveau d'accès actuel : {access_level}).",
                 EXIT_CODE_EXTERNAL_API_ERROR,
             )
 
