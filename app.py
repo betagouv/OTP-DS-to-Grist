@@ -21,7 +21,6 @@ from flask import (
     request,
     url_for,
 )
-from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.exceptions import HTTPException, InternalServerError
 
@@ -35,10 +34,6 @@ from api.extensions import (
 from api.responses import error_response
 from api.sync import sync_routes
 from configuration.config_manager import ConfigNotFoundError
-from database.models import SyncLog
-# Le schéma de la base est appliqué par les migrations Alembic
-# (database/migrations/README.md), jamais créé par ce module
-from database.session import SessionLocal
 from security.ip_blocklist import (
     is_whitelisted,
     parse_whitelist,
@@ -51,7 +46,6 @@ from security.ip_blocklist_store import IpBlocklistStore
 from security.widget_auth import authorize_request
 from sync.scheduled_sync import register_daily_sync_job
 from sync.live_tracking import init_live_tracking
-from utils.formatter import to_local_iso
 from utils.log import log, log_error
 from utils.constants import (
     CHANGELOG_PATH,
@@ -226,69 +220,6 @@ def handle_http_exception(e: HTTPException):
     if not request.path.startswith("/api/"):
         return e
     return error_response(str(e.description), int(e.code or 500))
-
-
-@app.route("/api/sync-log/latest-by-demarche", methods=["GET"])
-def api_sync_log_latest_by_demarche():
-    """
-    Dernière synchronisation de chaque démarche sauvegardée de l'utilisateur et
-    du document du jeton widget, dans l'ordre de l'écran ; les démarches jamais
-    synchronisées sont absentes
-    """
-    identity = g.get("widget_identity") or {}
-    grist_user_id = str(identity.get("userId") or "")
-    grist_doc_id = str(identity.get("docId") or "")
-
-    db = SessionLocal()
-
-    try:
-        configs = config_manager.load_config(
-            grist_user_id=grist_user_id, grist_doc_id=grist_doc_id
-        )
-
-        # Les lignes sont insérées en fin de synchro : l'identifiant le plus
-        # grand est la plus récente
-        latest_ids = (
-            select(func.max(SyncLog.id))
-            .where(
-                SyncLog.otp_config_id.in_(
-                    [config["otp_config_id"] for config in configs]
-                )
-            )
-            .group_by(SyncLog.otp_config_id)
-        )
-        latest_syncs = {
-            sync.otp_config_id: sync
-            for sync in db.scalars(select(SyncLog).where(SyncLog.id.in_(latest_ids)))
-        }
-
-        return jsonify(
-            {
-                "success": True,
-                "syncs": [
-                    {
-                        "otp_config_id": config["otp_config_id"],
-                        "demarche_number": config["demarche_number"],
-                        "timestamp": to_local_iso(sync.timestamp),
-                        "status": sync.status,
-                        "success_count": sync.success_count,
-                        "error_count": sync.error_count,
-                        "message": sync.message,
-                        "auto": sync.auto,
-                    }
-                    for config in configs
-                    if (sync := latest_syncs.get(config["otp_config_id"]))
-                ],
-            }
-        )
-
-    except Exception as e:
-        log_error(
-            f"Erreur lors de la lecture des dernières synchronisations par démarche: {e}"
-        )
-        return jsonify({"success": False, "message": "Erreur interne du serveur"}), 500
-    finally:
-        db.close()
 
 
 @app.context_processor

@@ -86,6 +86,69 @@ def latest_by_document():
         db.close()
 
 
+@sync_routes.get("/latest/by-demarche")
+def latest_by_demarche():
+    """
+    Dernière synchronisation de chaque démarche sauvegardée de l'utilisateur et
+    du document du jeton widget, dans l'ordre de l'écran ; les démarches jamais
+    synchronisées sont absentes
+    """
+    identity = g.get("widget_identity") or {}
+    grist_user_id = str(identity.get("userId") or "")
+    grist_doc_id = str(identity.get("docId") or "")
+
+    db = SessionLocal()
+
+    try:
+        configs = config_manager.load_config(
+            grist_user_id=grist_user_id, grist_doc_id=grist_doc_id
+        )
+
+        # Les lignes sont insérées en fin de synchro : l'identifiant le plus
+        # grand est la plus récente
+        latest_ids = (
+            select(func.max(SyncLog.id))
+            .where(
+                SyncLog.otp_config_id.in_(
+                    [config["otp_config_id"] for config in configs]
+                )
+            )
+            .group_by(SyncLog.otp_config_id)
+        )
+        latest_syncs = {
+            sync.otp_config_id: sync
+            for sync in db.scalars(select(SyncLog).where(SyncLog.id.in_(latest_ids)))
+        }
+
+        return jsonify(
+            {
+                "success": True,
+                "syncs": [
+                    {
+                        "otp_config_id": config["otp_config_id"],
+                        "demarche_number": config["demarche_number"],
+                        "timestamp": to_local_iso(sync.timestamp),
+                        "status": sync.status,
+                        "success_count": sync.success_count,
+                        "error_count": sync.error_count,
+                        "message": sync.message,
+                        "auto": sync.auto,
+                    }
+                    for config in configs
+                    if (sync := latest_syncs.get(config["otp_config_id"]))
+                ],
+            }
+        )
+
+    except Exception as e:
+        log_error(
+            f"Erreur lors de la lecture des dernières synchronisations par démarche: {e}"
+        )
+        return jsonify({"success": False, "message": "Erreur interne du serveur"}), 500
+    finally:
+        db.close()
+
+
 @sync_routes.post("")
 def start_sync():
     """Démarre la synchronisation manuelle de la configuration autorisée."""

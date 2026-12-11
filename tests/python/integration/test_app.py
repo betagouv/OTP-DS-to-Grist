@@ -236,7 +236,7 @@ class TestEndpoints:
         assert isinstance(normalized["parallel"], bool)
 
     @patch.object(ConfigManager, "save_config")
-    @patch("app.SessionLocal")
+    @patch("api.config.SessionLocal")
     def test_api_config_post_returns_id_from_save_config(
         self, mock_session, mock_save, client
     ):
@@ -2056,7 +2056,7 @@ class TestWidgetAuth:
         mock_db.query.return_value.filter_by.return_value.first.return_value = MagicMock(
             id=42
         )
-        monkeypatch.setattr("app.SessionLocal", lambda: mock_db)
+        monkeypatch.setattr("api.config.SessionLocal", lambda: mock_db)
 
         response = client.post(
             "/api/config",
@@ -2648,7 +2648,7 @@ class TestApiStartSyncAll:
 
 class TestApiSyncLogLatestByDemarche:
     """
-    GET /api/sync-log/latest-by-demarche : dernière synchro de chaque démarche,
+    GET /api/sync/latest/by-demarche : dernière synchro de chaque démarche,
     pour le tableau affiché au chargement. La requête SQL elle-même est
     vérifiée sur base réelle (tests/python/db/test_app.py).
     """
@@ -2676,7 +2676,7 @@ class TestApiSyncLogLatestByDemarche:
         }
         return SimpleNamespace(**{**fields, **overrides})
 
-    @patch("app.SessionLocal")
+    @patch("api.sync.SessionLocal")
     def test_returns_latest_sync_of_each_demarche_in_load_config_order(
         self, mock_session, client, monkeypatch
     ):
@@ -2692,7 +2692,7 @@ class TestApiSyncLogLatestByDemarche:
             ],
         )
 
-        response = client.get("/api/sync-log/latest-by-demarche")
+        response = client.get("/api/sync/latest/by-demarche")
 
         assert response.status_code == 200
         data = json.loads(response.data)
@@ -2721,7 +2721,7 @@ class TestApiSyncLogLatestByDemarche:
         ]
         mock_session.return_value.close.assert_called_once()
 
-    @patch("app.SessionLocal")
+    @patch("api.sync.SessionLocal")
     def test_skips_demarches_never_synced(self, mock_session, client, monkeypatch):
         """Une démarche sans synchro n'a pas de ligne"""
         self._stub_configs(
@@ -2729,12 +2729,12 @@ class TestApiSyncLogLatestByDemarche:
         )
         self._stub_latest_syncs(mock_session, [self._sync_log(2)])
 
-        response = client.get("/api/sync-log/latest-by-demarche")
+        response = client.get("/api/sync/latest/by-demarche")
 
         data = json.loads(response.data)
         assert [sync["otp_config_id"] for sync in data["syncs"]] == [2]
 
-    @patch("app.SessionLocal")
+    @patch("api.sync.SessionLocal")
     def test_reads_saved_demarches_of_the_widget_identity(
         self, mock_session, client, monkeypatch
     ):
@@ -2748,12 +2748,12 @@ class TestApiSyncLogLatestByDemarche:
         monkeypatch.setattr(app_module.config_manager, "load_config", fake_load_config)
         self._stub_latest_syncs(mock_session, [])
 
-        response = client.get("/api/sync-log/latest-by-demarche")
+        response = client.get("/api/sync/latest/by-demarche")
 
         assert json.loads(response.data) == {"success": True, "syncs": []}
         assert ("userA", "docA") in load_calls
 
-    @patch("app.SessionLocal")
+    @patch("api.sync.SessionLocal")
     def test_internal_error_returns_generic_message(
         self, mock_session, client, monkeypatch
     ):
@@ -2763,7 +2763,7 @@ class TestApiSyncLogLatestByDemarche:
             "connexion perdue: postgresql://secret"
         )
 
-        response = client.get("/api/sync-log/latest-by-demarche")
+        response = client.get("/api/sync/latest/by-demarche")
 
         assert response.status_code == 500
         assert json.loads(response.data) == {
