@@ -235,7 +235,7 @@ describe('InternalApi', () => {
   })
 
   describe('testConnection', () => {
-    it('calls POST /api/test-connection with body', async () => {
+    it('calls POST /api/config/test with body', async () => {
       globalThis.fetch.mockResolvedValue({
         ok: true,
         json: () => Promise.resolve({ success: true, message: 'OK' })
@@ -244,7 +244,7 @@ describe('InternalApi', () => {
       const body = { type: 'grist', base_url: 'https://grist.example.com', api_key: 'key', doc_id: 'doc' }
       const result = await api.testConnection(body)
 
-      expect(globalThis.fetch).toHaveBeenCalledWith('/api/test-connection', {
+      expect(globalThis.fetch).toHaveBeenCalledWith('/api/config/test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
@@ -260,7 +260,7 @@ describe('InternalApi', () => {
 
       await api.testConnection({ type: 'demarches', demarche_number: '123', otp_config_id: 9 })
 
-      expect(globalThis.fetch).toHaveBeenCalledWith('/api/test-connection?otp_config_id=9', {
+      expect(globalThis.fetch).toHaveBeenCalledWith('/api/config/test?otp_config_id=9', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ type: 'demarches', demarche_number: '123' })
