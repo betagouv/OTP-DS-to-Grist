@@ -33,14 +33,10 @@ from api.extensions import (
     sequencer,
     sync_manager,
 )
-from api.responses import (
-    config_not_found_response,
-    error_response,
-    missing_config_response,
-)
+from api.responses import error_response, missing_config_response
 from api.sync import sync_routes
 from configuration.config_manager import ConfigNotFoundError
-from database.models import OtpConfiguration, SyncLog, UserSchedule
+from database.models import SyncLog
 # Le schéma de la base est appliqué par les migrations Alembic
 # (database/migrations/README.md), jamais créé par ce module
 from database.session import SessionLocal
@@ -242,58 +238,6 @@ def handle_http_exception(e: HTTPException):
     if not request.path.startswith("/api/"):
         return e
     return error_response(str(e.description), int(e.code or 500))
-
-
-@app.route("/api/schedule", methods=["POST"])
-def api_schedule():
-    """API pour gérer les plannings de synchronisation"""
-    db = SessionLocal()
-
-    try:
-        # La configuration visée est celle autorisée par le hook
-        # d'authentification ; l'ID n'est jamais relu depuis le corps.
-        server_config, requested_config_id = request_authorized_config()
-        if server_config is None:
-            return missing_config_response(
-                requested_config_id, "otp_config_id is required"
-            )
-
-        # Trouver la configuration
-        otp_config = (
-            db.query(OtpConfiguration).filter_by(id=requested_config_id).first()
-        )
-
-        if not otp_config:
-            return config_not_found_response(requested_config_id)
-
-        if request.method == "POST":
-            if not otp_config.grist_api_key:
-                return jsonify(
-                    {"success": False, "message": "Clé grist manquante"}
-                ), 403
-
-            # Activer le planning
-            schedule = (
-                db.query(UserSchedule).filter_by(otp_config_id=otp_config.id).first()
-            )
-
-            if schedule:
-                schedule.enabled = True
-            else:
-                schedule = UserSchedule(otp_config_id=otp_config.id, enabled=True)
-                db.add(schedule)
-            db.commit()
-
-            return jsonify({"success": True, "message": "Schedule enabled"})
-
-    except Exception as e:
-        db.rollback()
-        log_error(f"Erreur dans api_schedule: {e}")
-        return jsonify(
-            {"success": False, "message": "Une erreur interne est survenue."}
-        ), 500
-    finally:
-        db.close()
 
 
 @app.route("/api/test-connection", methods=["POST"])

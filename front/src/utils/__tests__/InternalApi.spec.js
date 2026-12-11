@@ -295,7 +295,7 @@ describe('InternalApi', () => {
   })
 
   describe('enableSchedule', () => {
-    it('calls POST /api/schedule with otp_config_id', async () => {
+    it('calls POST /api/config/schedule with otp_config_id', async () => {
       globalThis.fetch.mockResolvedValue({
         ok: true,
         json: () => Promise.resolve({ success: true })
@@ -303,7 +303,7 @@ describe('InternalApi', () => {
 
       const result = await api.enableSchedule(10)
 
-      expect(globalThis.fetch).toHaveBeenCalledWith('/api/schedule?otp_config_id=10', {
+      expect(globalThis.fetch).toHaveBeenCalledWith('/api/config/schedule?otp_config_id=10', {
         method: 'POST'
       })
       expect(result).toEqual({ success: true })

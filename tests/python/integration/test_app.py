@@ -1331,7 +1331,7 @@ class TestErrorHandling:
         assert data["success"] is False
         assert "Erreur interne lors de la sauvegarde" in data["message"]
 
-    @patch("app.SessionLocal")
+    @patch("api.config.SessionLocal")
     def test_api_schedule_post_success(self, mock_session, client):
         """Test activation de planning réussi"""
         mock_db = mock_session.return_value
@@ -1347,7 +1347,7 @@ class TestErrorHandling:
         data = {}
 
         response = client.post(
-            "/api/schedule?otp_config_id=1", data=json.dumps(data), content_type="application/json"
+            "/api/config/schedule?otp_config_id=1", data=json.dumps(data), content_type="application/json"
         )
         assert response.status_code == 200
 
@@ -1355,7 +1355,7 @@ class TestErrorHandling:
         assert data_resp["success"] is True
         assert "enabled" in data_resp["message"]
 
-    @patch("app.SessionLocal")
+    @patch("api.config.SessionLocal")
     def test_api_schedule_post_new(self, mock_session, client):
         """Test création de planning"""
         mock_db = mock_session.return_value
@@ -1383,7 +1383,7 @@ class TestErrorHandling:
         data = {}
 
         response = client.post(
-            "/api/schedule?otp_config_id=1", data=json.dumps(data), content_type="application/json"
+            "/api/config/schedule?otp_config_id=1", data=json.dumps(data), content_type="application/json"
         )
         assert response.status_code == 200
 
@@ -1415,7 +1415,7 @@ class TestErrorHandling:
         assert data_resp["success"] is True
         assert "disabled" in data_resp["message"]
 
-    @patch("app.SessionLocal")
+    @patch("api.config.SessionLocal")
     def test_api_schedule_post_missing_grist_key(self, mock_session, client):
         """Test activation planning sans clé Grist"""
         mock_db = mock_session.return_value
@@ -1428,7 +1428,7 @@ class TestErrorHandling:
         data = {}
 
         response = client.post(
-            "/api/schedule?otp_config_id=1", data=json.dumps(data), content_type="application/json"
+            "/api/config/schedule?otp_config_id=1", data=json.dumps(data), content_type="application/json"
         )
         assert response.status_code == 403
 
@@ -1436,7 +1436,7 @@ class TestErrorHandling:
         assert data_resp["success"] is False
         assert "Clé grist manquante" in data_resp["message"]
 
-    @patch("app.SessionLocal")
+    @patch("api.config.SessionLocal")
     def test_api_schedule_missing_config(self, mock_session, client):
         """Test planning avec config manquante"""
         mock_db = mock_session.return_value
@@ -1445,7 +1445,7 @@ class TestErrorHandling:
         data = {}
 
         response = client.post(
-            "/api/schedule?otp_config_id=999", data=json.dumps(data), content_type="application/json"
+            "/api/config/schedule?otp_config_id=999", data=json.dumps(data), content_type="application/json"
         )
         assert response.status_code == 404
 
@@ -1453,13 +1453,13 @@ class TestErrorHandling:
         assert data_resp["success"] is False
         assert data_resp["message"] == "Configuration non trouvée (id=999)"
 
-    @patch("app.SessionLocal")
+    @patch("api.config.SessionLocal")
     def test_api_schedule_missing_fields(self, _, client):
         """Test planning avec champs manquants"""
         data = {}  # missing otp_config_id
 
         response = client.post(
-            "/api/schedule", data=json.dumps(data), content_type="application/json"
+            "/api/config/schedule", data=json.dumps(data), content_type="application/json"
         )
         assert response.status_code == 400
 
@@ -1838,7 +1838,7 @@ class TestWidgetAuth:
         ("post", "/api/config"),
         ("get", "/api/config"),
         ("delete", "/api/config?otp_config_id=7"),
-        ("post", "/api/schedule"),
+        ("post", "/api/config/schedule"),
         ("delete", "/api/config/schedule"),
         ("get", "/api/config/schedule?otp_config_id=7"),
         ("post", "/api/start-sync"),
@@ -1882,13 +1882,13 @@ class TestWidgetAuth:
     def test_other_user_on_existing_config_returns_403(self, client, monkeypatch):
         self._stub_owned_config(monkeypatch, WIDGET_TEST_CONFIG)
         client.identity = {"userId": "userB", "docId": "docA", "readOnly": False}
-        response = client.post("/api/schedule?otp_config_id=7")
+        response = client.post("/api/config/schedule?otp_config_id=7")
         assert response.status_code == 403
 
     def test_other_document_on_existing_config_returns_403(self, client, monkeypatch):
         self._stub_owned_config(monkeypatch, WIDGET_TEST_CONFIG)
         client.identity = {"userId": "userA", "docId": "docB", "readOnly": False}
-        response = client.post("/api/schedule?otp_config_id=7")
+        response = client.post("/api/config/schedule?otp_config_id=7")
         assert response.status_code == 403
 
     def test_other_user_cannot_delete_config_returns_403(self, client, monkeypatch):
@@ -2315,7 +2315,7 @@ class TestWidgetAuthConfigIdBypass:
         assert call(42) not in load.call_args_list
 
     @pytest.mark.parametrize("query_id", ["abc", "7"])
-    @patch("app.SessionLocal")
+    @patch("api.config.SessionLocal")
     def test_schedule_post_divergent_sources_returns_400(
         self, mock_session, client, monkeypatch, query_id
     ):
@@ -2328,7 +2328,7 @@ class TestWidgetAuthConfigIdBypass:
         mock_config.grist_api_key = "grist-key-42"
 
         response = client.post(
-            f"/api/schedule?otp_config_id={query_id}", json={"otp_config_id": 42}
+            f"/api/config/schedule?otp_config_id={query_id}", json={"otp_config_id": 42}
         )
 
         assert response.status_code == 400
