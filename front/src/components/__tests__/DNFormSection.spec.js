@@ -83,7 +83,7 @@ describe('DN form section', () => {
     await numberInput.setValue('mauvais-numéro')
     await flushPromises()
 
-    expect(mockFetch).toHaveBeenCalledWith('/api/test-connection', {
+    expect(mockFetch).toHaveBeenCalledWith('/api/config/test', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -119,7 +119,7 @@ describe('DN form section', () => {
     await numberInput.setValue('bon-numéro')
     await flushPromises()
 
-    expect(mockFetch).toHaveBeenCalledWith('/api/test-connection', {
+    expect(mockFetch).toHaveBeenCalledWith('/api/config/test', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -226,7 +226,7 @@ describe('DN form section', () => {
     await numberInput.setValue('12345')
     await flushPromises()
 
-    expect(mockFetch).toHaveBeenCalledWith('/api/test-connection?otp_config_id=42', {
+    expect(mockFetch).toHaveBeenCalledWith('/api/config/test?otp_config_id=42', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -256,7 +256,7 @@ describe('DN form section', () => {
     await flushPromises()
 
     const testConnectionCall = mockFetch.mock.calls.find(
-      ([url]) => String(url).includes('/api/test-connection')
+      ([url]) => String(url).includes('/api/config/test')
     )
     const callBody = JSON.parse(testConnectionCall[1].body)
     expect(callBody.api_token).toBe('explicit-token')
@@ -305,7 +305,7 @@ describe('DN form section', () => {
 
     await flushPromises()
 
-    expect(mockFetch).toHaveBeenCalledWith('/api/test-connection?otp_config_id=42', {
+    expect(mockFetch).toHaveBeenCalledWith('/api/config/test?otp_config_id=42', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

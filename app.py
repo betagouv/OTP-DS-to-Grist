@@ -40,13 +40,7 @@ from database.models import SyncLog
 # Le schéma de la base est appliqué par les migrations Alembic
 # (database/migrations/README.md), jamais créé par ce module
 from database.session import SessionLocal
-from dn.client import (
-    DemarcheAccessError,
-    DnUnavailableError,
-    get_groups,
-    require_demarche_access,
-)
-from grist.service_account import check_grist_key
+from dn.client import get_groups
 from security.ip_blocklist import (
     is_whitelisted,
     parse_whitelist,
@@ -238,72 +232,6 @@ def handle_http_exception(e: HTTPException):
     if not request.path.startswith("/api/"):
         return e
     return error_response(str(e.description), int(e.code or 500))
-
-
-@app.route("/api/test-connection", methods=["POST"])
-def api_test_connection():
-    """
-    Route pour tester les connexions vers les autres API
-
-    Avec type='demarches' ou 'grist' : teste uniquement l'API spécifiée
-    """
-    data = request.get_json() or {}
-    connection_type = data.get("type")
-
-    if connection_type == "demarches":
-        api_token = data.get("api_token")
-        demarche_number = data.get("demarche_number")
-
-        if not api_token:
-            # Repli sur la configuration autorisée par le hook d'authentification
-            config, requested_config_id = request_authorized_config()
-            api_token = (config or {}).get("ds_api_token", "")
-            if not api_token and config is not None:
-                return error_response("Token API non fourni", 400)
-            if not api_token:
-                return missing_config_response(
-                    requested_config_id, "Token API non fourni"
-                )
-
-        try:
-            demarche = require_demarche_access(api_token, demarche_number)
-        except DemarcheAccessError as error:
-            if isinstance(error, DnUnavailableError):
-                log_error(
-                    f"Test de l'API Démarche Numérique impossible : {error.__cause__ or error}"
-                )
-            success, message, title = False, str(error), None
-        else:
-            title = demarche.get("title") or "Sans titre"
-            success, message = True, f"Connexion réussie! Démarche trouvée: {title}"
-    elif connection_type == "grist":
-        api_key = data.get("api_key")
-        base_url = data.get("base_url")
-        doc_id = data.get("doc_id")
-
-        if not api_key:
-            # Repli sur la configuration autorisée par le hook d'authentification
-            config, requested_config_id = request_authorized_config()
-            api_key = (config or {}).get("grist_api_key", "")
-            base_url = base_url or (config or {}).get("grist_base_url", "")
-            doc_id = doc_id or (config or {}).get("grist_doc_id", "")
-
-            if not api_key and config is not None:
-                return error_response("Clé API Grist non fourni", 400)
-
-            if not api_key:
-                return missing_config_response(
-                    requested_config_id, "Clé API Grist non fourni"
-                )
-
-        title = None
-        success, message = check_grist_key(base_url, api_key, doc_id)
-    else:
-        return jsonify(
-            {"success": False, "message": "Type de connexion inconnu"}
-        ), 400
-
-    return jsonify({"success": success, "message": message, "title": title})
 
 
 @app.route("/api/groups")

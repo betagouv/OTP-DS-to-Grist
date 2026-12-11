@@ -8,7 +8,7 @@ const ROUTES = {
   START_SYNC_ALL: '/api/start-sync-all',
   SYNC_LOG_LATEST_BY_DEMARCHE: '/api/sync-log/latest-by-demarche',
   SYNC_LATEST_BY_DOCUMENT: '/api/sync/latest/by-document',
-  TEST_CONNECTION: '/api/test-connection'
+  TEST_CONNECTION: '/api/config/test'
 }
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' }

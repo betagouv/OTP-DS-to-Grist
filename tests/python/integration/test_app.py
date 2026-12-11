@@ -377,7 +377,7 @@ class TestEndpoints:
         assert data["success"] is False
         assert "grist.hors-liste.example" in data["message"]
 
-    @patch("app.require_demarche_access")
+    @patch("api.config.require_demarche_access")
     def test_api_test_connection_demarches(self, mock_test, client):
         """Test du endpoint de test de connexion Démarches"""
         mock_test.return_value = {"number": 123, "title": "Titre démarche"}
@@ -389,7 +389,7 @@ class TestEndpoints:
         }
 
         response = client.post(
-            "/api/test-connection",
+            "/api/config/test",
             data=json.dumps(test_data),
             content_type="application/json",
         )
@@ -401,7 +401,7 @@ class TestEndpoints:
         assert data["title"] == "Titre démarche"
 
     @patch.object(ConfigManager, "load_config_by_id")
-    @patch("app.require_demarche_access")
+    @patch("api.config.require_demarche_access")
     def test_api_test_connection_demarches_with_otp_config_id(
         self, mock_test, mock_load, client
     ):
@@ -415,7 +415,7 @@ class TestEndpoints:
         mock_test.return_value = {"number": 123, "title": "Titre démarche"}
 
         response = client.post(
-            "/api/test-connection?otp_config_id=42",
+            "/api/config/test?otp_config_id=42",
             data=json.dumps(
                 {
                     "type": "demarches",
@@ -435,7 +435,7 @@ class TestEndpoints:
         mock_test.assert_called_once_with("server-token", "123")
 
     @patch.object(ConfigManager, "load_config_by_id")
-    @patch("app.require_demarche_access")
+    @patch("api.config.require_demarche_access")
     def test_api_test_connection_demarches_with_both_token_and_otp_id(
         self, mock_test, mock_load, client
     ):
@@ -449,7 +449,7 @@ class TestEndpoints:
         mock_test.return_value = {"number": 123, "title": "Titre démarche"}
 
         response = client.post(
-            "/api/test-connection?otp_config_id=42",
+            "/api/config/test?otp_config_id=42",
             data=json.dumps(
                 {
                     "type": "demarches",
@@ -465,7 +465,7 @@ class TestEndpoints:
         mock_test.assert_called_once_with("explicit-token", "123")
 
     @patch.object(ConfigManager, "load_config_by_id")
-    @patch("app.require_demarche_access")
+    @patch("api.config.require_demarche_access")
     def test_api_test_connection_demarches_with_otp_config_id_empty_token(
         self, mock_test, mock_load, client
     ):
@@ -478,7 +478,7 @@ class TestEndpoints:
         }
 
         response = client.post(
-            "/api/test-connection?otp_config_id=42",
+            "/api/config/test?otp_config_id=42",
             data=json.dumps(
                 {
                     "type": "demarches",
@@ -497,7 +497,7 @@ class TestEndpoints:
     def test_api_test_connection_demarches_no_token_no_otp_id(self, client):
         """ni api_token ni otp_config_id → 400"""
         response = client.post(
-            "/api/test-connection",
+            "/api/config/test",
             data=json.dumps(
                 {
                     "type": "demarches",
@@ -528,7 +528,7 @@ class TestEndpoints:
         mock_access.return_value = doc_info
 
         response = client.post(
-            "/api/test-connection",
+            "/api/config/test",
             data=json.dumps(
                 {
                     "type": "grist",
@@ -560,7 +560,7 @@ class TestEndpoints:
         }
 
         response = client.post(
-            "/api/test-connection",
+            "/api/config/test",
             data=json.dumps(test_data),
             content_type="application/json",
         )
@@ -580,7 +580,7 @@ class TestEndpoints:
         )
 
         response = client.post(
-            "/api/test-connection",
+            "/api/config/test",
             json={
                 "type": "grist",
                 "base_url": "https://grist.example.com/api",
@@ -608,7 +608,7 @@ class TestEndpoints:
         monkeypatch.setattr("grist.utils.GristClient", grist_client)
 
         response = client.post(
-            "/api/test-connection",
+            "/api/config/test",
             json={
                 "type": "grist",
                 "base_url": "https://grist.example.com/api",
@@ -627,7 +627,7 @@ class TestEndpoints:
     def test_api_test_connection_unknown_type(self, mock_load, client, body):
         """Sans type, ou avec un type inconnu → 400, sans charger de configuration"""
         response = client.post(
-            "/api/test-connection",
+            "/api/config/test",
             data=json.dumps(body),
             content_type="application/json",
         )
@@ -956,7 +956,7 @@ class TestApiConfigMigrateStoredKey:
 class TestErrorHandling:
     """Tests d'intégration pour la gestion d'erreurs"""
 
-    @patch("app.require_demarche_access")
+    @patch("api.config.require_demarche_access")
     def test_api_test_connection_demarches_timeout(self, mock_test, client):
         """Test timeout API Démarches"""
         mock_test.side_effect = DnUnavailableError(
@@ -970,7 +970,7 @@ class TestErrorHandling:
         }
 
         response = client.post(
-            "/api/test-connection",
+            "/api/config/test",
             data=json.dumps(test_data),
             content_type="application/json",
         )
@@ -981,7 +981,7 @@ class TestErrorHandling:
         assert "Timeout" in data["message"]
         assert data["title"] is None
 
-    @patch("app.require_demarche_access")
+    @patch("api.config.require_demarche_access")
     def test_api_test_connection_demarches_invalid_token(self, mock_test, client):
         """Test token invalide Démarches"""
         mock_test.side_effect = DemarcheNoAccessError("Erreur API: Unauthorized")
@@ -993,7 +993,7 @@ class TestErrorHandling:
         }
 
         response = client.post(
-            "/api/test-connection",
+            "/api/config/test",
             data=json.dumps(test_data),
             content_type="application/json",
         )
@@ -1011,7 +1011,7 @@ class TestErrorHandling:
         mock_load.side_effect = ConfigNotFoundError("Configuration non trouvée (id=999)")
 
         response = client.post(
-            "/api/test-connection?otp_config_id=999",
+            "/api/config/test?otp_config_id=999",
             data=json.dumps(
                 {
                     "type": "demarches",
@@ -1044,7 +1044,7 @@ class TestErrorHandling:
 
         with caplog.at_level(logging.ERROR):
             response = client.post(
-                "/api/test-connection",
+                "/api/config/test",
                 data=json.dumps(test_data),
                 content_type="application/json",
             )
@@ -1073,7 +1073,7 @@ class TestErrorHandling:
         }
 
         response = client.post(
-            "/api/test-connection",
+            "/api/config/test",
             data=json.dumps(test_data),
             content_type="application/json",
         )
@@ -1098,7 +1098,7 @@ class TestErrorHandling:
         mock_test.return_value = {"name": "Doc A", "access": "owners"}
 
         response = client.post(
-            "/api/test-connection?otp_config_id=42",
+            "/api/config/test?otp_config_id=42",
             data=json.dumps(
                 {
                     "type": "grist",
@@ -1124,7 +1124,7 @@ class TestErrorHandling:
         # applique la liste blanche, avant toute requête
         monkeypatch.setattr("grist.utils.GristClient", GristClient)
         response = client.post(
-            "/api/test-connection",
+            "/api/config/test",
             data=json.dumps(
                 {
                     "type": "grist",
@@ -1156,7 +1156,7 @@ class TestErrorHandling:
         mock_test.return_value = {"name": "Doc A", "access": "owners"}
 
         response = client.post(
-            "/api/test-connection?otp_config_id=42",
+            "/api/config/test?otp_config_id=42",
             data=json.dumps(
                 {
                     "type": "grist",
@@ -1187,7 +1187,7 @@ class TestErrorHandling:
         }
 
         response = client.post(
-            "/api/test-connection?otp_config_id=42",
+            "/api/config/test?otp_config_id=42",
             data=json.dumps(
                 {
                     "type": "grist",
@@ -1209,7 +1209,7 @@ class TestErrorHandling:
         mock_load.side_effect = ConfigNotFoundError("Configuration non trouvée (id=999)")
 
         response = client.post(
-            "/api/test-connection?otp_config_id=999",
+            "/api/config/test?otp_config_id=999",
             data=json.dumps(
                 {
                     "type": "grist",
@@ -1842,7 +1842,7 @@ class TestWidgetAuth:
         ("delete", "/api/config/schedule"),
         ("get", "/api/config/schedule?otp_config_id=7"),
         ("post", "/api/start-sync"),
-        ("post", "/api/test-connection"),
+        ("post", "/api/config/test"),
         ("get", "/api/groups?otp_config_id=7"),
     ]
 
@@ -2180,7 +2180,7 @@ class TestWidgetAuth:
         assert response.status_code == 500
         assert response.get_json()["message"] == "Configuration indisponible"
 
-    @patch("app.require_demarche_access")
+    @patch("api.config.require_demarche_access")
     def test_new_user_demarches_test_with_base_url_header(
         self, mock_test, client, monkeypatch
     ):
@@ -2198,7 +2198,7 @@ class TestWidgetAuth:
         mock_test.return_value = {"number": 123, "title": "Titre démarche"}
 
         response = client.post(
-            "/api/test-connection",
+            "/api/config/test",
             data=json.dumps(
                 {
                     "type": "demarches",
@@ -2214,7 +2214,7 @@ class TestWidgetAuth:
         assert validated_base_urls == ["https://grist.example.com/api"]
         mock_test.assert_called_once_with("token", "123")
 
-    @patch("app.require_demarche_access")
+    @patch("api.config.require_demarche_access")
     def test_body_base_url_serves_new_user(self, mock_test, client, monkeypatch):
         """L'URL fournie dans le corps reste une source valide pour un nouvel utilisateur."""
         monkeypatch.setattr(
@@ -2230,7 +2230,7 @@ class TestWidgetAuth:
         mock_test.return_value = {"number": 123, "title": "Titre démarche"}
 
         response = client.post(
-            "/api/test-connection",
+            "/api/config/test",
             data=json.dumps(
                 {
                     "type": "demarches",
@@ -2354,7 +2354,7 @@ class TestWidgetAuthConfigIdBypass:
         mock_db.commit.assert_not_called()
 
     @pytest.mark.parametrize("query_id", ["abc", "7"])
-    @patch("app.require_demarche_access")
+    @patch("api.config.require_demarche_access")
     def test_test_connection_demarches_divergent_sources_returns_400(
         self, mock_access, client, monkeypatch, query_id
     ):
@@ -2362,7 +2362,7 @@ class TestWidgetAuthConfigIdBypass:
         mock_access.return_value = {"number": 999, "title": "Démarche tierce"}
 
         response = client.post(
-            f"/api/test-connection?otp_config_id={query_id}",
+            f"/api/config/test?otp_config_id={query_id}",
             json={"type": "demarches", "demarche_number": "999", "otp_config_id": 42},
         )
 
@@ -2371,7 +2371,7 @@ class TestWidgetAuthConfigIdBypass:
         assert call(42) not in load.call_args_list
 
     @pytest.mark.parametrize("query_id", ["abc", "7"])
-    @patch("app.check_grist_key")
+    @patch("api.config.check_grist_key")
     def test_test_connection_grist_divergent_sources_returns_400(
         self, mock_check, client, monkeypatch, query_id
     ):
@@ -2379,7 +2379,7 @@ class TestWidgetAuthConfigIdBypass:
         mock_check.return_value = (True, "ok")
 
         response = client.post(
-            f"/api/test-connection?otp_config_id={query_id}",
+            f"/api/config/test?otp_config_id={query_id}",
             json={"type": "grist", "otp_config_id": 42},
         )
 
@@ -2412,7 +2412,7 @@ class TestWidgetAuthConfigIdBypass:
         assert start_sync.call_args.args[0]["otp_config_id"] == 7
         assert call(42) not in load.call_args_list
 
-    @patch("app.require_demarche_access")
+    @patch("api.config.require_demarche_access")
     def test_test_connection_uses_hook_authorized_config(
         self, mock_access, client, monkeypatch
     ):
@@ -2421,7 +2421,7 @@ class TestWidgetAuthConfigIdBypass:
         mock_access.return_value = {"number": 123, "title": "Titre démarche"}
 
         response = client.post(
-            "/api/test-connection?otp_config_id=7",
+            "/api/config/test?otp_config_id=7",
             json={"type": "demarches", "demarche_number": "123"},
         )
 

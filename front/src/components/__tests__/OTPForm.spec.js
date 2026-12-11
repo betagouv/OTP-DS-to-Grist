@@ -328,7 +328,7 @@ describe('Auto-save scenario: DN filled before Grist', () => {
       const respond = (data) => Promise.resolve({ ok: true, json: () => Promise.resolve(data) })
       const method = options?.method || 'GET'
 
-      if (String(url).includes('/api/test-connection')) return respond({ success: true, title: 'Démarche test' })
+      if (String(url).includes('/api/config/test')) return respond({ success: true, title: 'Démarche test' })
       if (String(url).includes('/api/groups')) return respond([])
       if (String(url).includes('/schedule')) return respond({ success: true, enabled: false })
       if (String(url).startsWith('/api/config') && method === 'POST') return respond({ success: true, otp_config_id: 1 })

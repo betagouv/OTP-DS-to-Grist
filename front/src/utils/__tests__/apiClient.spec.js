@@ -59,7 +59,7 @@ describe('apiFetch', () => {
       }
     }
 
-    await apiFetch('/api/test-connection', { method: 'POST' })
+    await apiFetch('/api/config/test', { method: 'POST' })
 
     const [, init] = global.fetch.mock.calls[0]
     expect(new Headers(init.headers).get('X-Grist-Base-Url')).toBe('http://x/api')

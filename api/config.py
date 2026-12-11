@@ -9,7 +9,11 @@ import time
 from flask import Blueprint, g, jsonify, request
 
 from api.extensions import config_manager, mark_configs_used, scheduler
-from api.responses import config_not_found_response, missing_config_response
+from api.responses import (
+    config_not_found_response,
+    error_response,
+    missing_config_response,
+)
 from configuration.config_manager import (
     ConfigIncompleteError,
     ConfigManager,
@@ -17,6 +21,11 @@ from configuration.config_manager import (
 )
 from database.models import OtpConfiguration, UserSchedule
 from database.session import SessionLocal
+from dn.client import (
+    DemarcheAccessError,
+    DnUnavailableError,
+    require_demarche_access,
+)
 from sync.scheduled_sync import DAILY_SYNC_JOB_ID
 from grist.base_url import (
     GristBaseUrlImmutableError,
@@ -24,6 +33,7 @@ from grist.base_url import (
 )
 from grist.service_account import (
     ServiceAccountsNotEnabledError,
+    check_grist_key,
     resolve_grist_api_key,
 )
 from grist.utils import GristKeyAccessError, key_access_level
@@ -355,6 +365,69 @@ def enable_schedule():
         ), 500
     finally:
         db.close()
+
+
+@config_routes.post("/test")
+def test_connection():
+    """Test de connexion vers l'API externe (DN ou Grist) désignée par le corps."""
+    data = request.get_json() or {}
+    connection_type = data.get("type")
+
+    if connection_type == "demarches":
+        api_token = data.get("api_token")
+        demarche_number = data.get("demarche_number")
+
+        if not api_token:
+            # Repli sur la configuration autorisée par le hook d'authentification
+            config, requested_config_id = request_authorized_config()
+            api_token = (config or {}).get("ds_api_token", "")
+            if not api_token and config is not None:
+                return error_response("Token API non fourni", 400)
+            if not api_token:
+                return missing_config_response(
+                    requested_config_id, "Token API non fourni"
+                )
+
+        try:
+            demarche = require_demarche_access(api_token, demarche_number)
+        except DemarcheAccessError as error:
+            if isinstance(error, DnUnavailableError):
+                log_error(
+                    "Test de l'API Démarche Numérique impossible : "
+                    f"{error.__cause__ or error}"
+                )
+            success, message, title = False, str(error), None
+        else:
+            title = demarche.get("title") or "Sans titre"
+            success, message = True, f"Connexion réussie! Démarche trouvée: {title}"
+    elif connection_type == "grist":
+        api_key = data.get("api_key")
+        base_url = data.get("base_url")
+        doc_id = data.get("doc_id")
+
+        if not api_key:
+            # Repli sur la configuration autorisée par le hook d'authentification
+            config, requested_config_id = request_authorized_config()
+            api_key = (config or {}).get("grist_api_key", "")
+            base_url = base_url or (config or {}).get("grist_base_url", "")
+            doc_id = doc_id or (config or {}).get("grist_doc_id", "")
+
+            if not api_key and config is not None:
+                return error_response("Clé API Grist non fourni", 400)
+
+            if not api_key:
+                return missing_config_response(
+                    requested_config_id, "Clé API Grist non fourni"
+                )
+
+        title = None
+        success, message = check_grist_key(base_url, api_key, doc_id)
+    else:
+        return jsonify(
+            {"success": False, "message": "Type de connexion inconnu"}
+        ), 400
+
+    return jsonify({"success": success, "message": message, "title": title})
 
 
 # --- Helpers privés ---
