@@ -68,7 +68,7 @@ export default [
   },
   {
     // Configurations et tests s'exécutent sous Node (Vite, Vitest)
-    files: ['*.config.js', 'vitest.setup.js', '**/__tests__/**'],
+    files: ['*.config.js', 'vitest.setup.js', 'e2e/**', '**/__tests__/**'],
     languageOptions: { globals: globals.node }
   }
 ]
