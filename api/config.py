@@ -8,7 +8,7 @@ import time
 
 from flask import Blueprint, g, jsonify, request
 
-from api.extensions import config_manager, mark_configs_used, scheduler
+from api.shared import config_manager, mark_configs_used, scheduler
 from api.responses import (
     config_not_found_response,
     error_response,

@@ -7,7 +7,7 @@ Chaque route est protégée par le hook d'authentification de l'application
 from flask import Blueprint, g, jsonify, request
 from sqlalchemy import func, select
 
-from api.extensions import config_manager, mark_configs_used, sync_manager
+from api.shared import config_manager, mark_configs_used, sync_manager
 from api.responses import missing_config_response
 from configuration.config_manager import ConfigNotFoundError
 from database.models import SyncLog

@@ -37,7 +37,7 @@ def _serve() -> None:
 
     import logging
 
-    from api.extensions import socketio
+    from api.shared import socketio
     from app import app
     from utils.log import log
 

@@ -25,7 +25,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.exceptions import HTTPException, InternalServerError
 
 from api.config import config_routes
-from api.extensions import (
+from api.shared import (
     config_manager,
     scheduler,
     sequencer,
