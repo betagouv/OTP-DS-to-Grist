@@ -115,7 +115,7 @@ class InternalApi {
   }
 
   disableSchedule(otpConfigId) {
-    return request(withConfigId(ROUTES.SCHEDULE, otpConfigId), {
+    return request(withConfigId(ROUTES.CONFIG_SCHEDULE, otpConfigId), {
       method: 'DELETE'
     })
   }
