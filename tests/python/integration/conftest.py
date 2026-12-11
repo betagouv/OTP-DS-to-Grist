@@ -6,7 +6,8 @@ from unittest.mock import MagicMock
 import pytest
 from flask.testing import FlaskClient
 
-from app import _grist_key_access_cache, app
+from api.config import _grist_key_access_cache
+from app import app
 from configuration.config_manager import ConfigManager
 from grist.service_account import ResolvedGristKey
 

@@ -7,7 +7,6 @@ import os
 import re
 import threading
 import time
-from collections.abc import Iterable
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -26,6 +25,14 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.exceptions import HTTPException, InternalServerError
 
+from api.config import config_routes
+from api.extensions import (
+    config_manager,
+    mark_configs_used,
+    scheduler,
+    sequencer,
+    sync_manager,
+)
 from api.responses import (
     config_not_found_response,
     error_response,
@@ -36,6 +43,8 @@ from configuration.config_manager import ConfigManager
 from configuration.exceptions import ConfigIncompleteError, ConfigNotFoundError
 from configuration.config_usage import ConfigUsage
 from database.models import OtpConfiguration, SyncLog, UserSchedule
+# Le schéma de la base est appliqué par les migrations Alembic
+# (database/migrations/README.md), jamais créé par ce module
 from database.session import SessionLocal
 from dn.client import (
     get_groups,
@@ -80,8 +89,6 @@ from utils.log import full_message_of, log, log_error
 from utils.constants import (
     CHANGELOG_PATH,
     GITHUB_CHANGELOG_BASE_URL,
-    DATABASE_URL,
-    GRIST_KEY_ACCESS_CACHE_TTL_SECONDS,
     HELP_LINK_FAQ,
     HELP_LINK_GRIST_API_KEY,
     HELP_LINK_DN_TOKEN_API,
@@ -95,24 +102,17 @@ from utils.constants import (
 # Chargement des variables d'environnement
 load_dotenv()
 
-# Schéma de la base : appliqué par les migrations (database/migrations/README.md)
-
-# Instance de ConfigManager
-config_manager = ConfigManager(DATABASE_URL)
-
 # Configuration de l'application Flask
 app = Flask(__name__)
 
-sync_manager = SyncManager(notify_callback=socketio.emit)
 app.secret_key = os.environ.get("FLASK_SECRET_KEY", "dev-key-change-in-production-2024")
 
 init_live_tracking(app, sync_manager)
 
-# Routes de synchronisation (préfixe /api/sync) : les autres routes /api/...
-# restent dans ce fichier en attendant leur déplacement (ticket #662)
+# Blueprints api/ (les autres routes /api/... restent dans ce fichier en
+# attendant leur déplacement, ticket #662)
+app.register_blueprint(config_routes)
 app.register_blueprint(sync_routes)
-
-# Journalisation via utils/log.py (print stdout), comme le reste du projet
 
 # Protection anti-scanner : bannie les IP qui produisent trop de réponses 4xx.
 # Les compteurs vivent en mémoire, les bannissements en base :
@@ -120,18 +120,6 @@ app.register_blueprint(sync_routes)
 ip_blocklist_store = IpBlocklistStore(cache_ttl=IP_BLOCKLIST_CACHE_TTL_SECONDS)
 ip_blocklist_whitelist = parse_whitelist(IP_BLOCKLIST_WHITELIST.split(","))
 ip_blocklist_hits: dict[str, list[float]] = {}
-
-# Trace des IP qui utilisent chaque configuration, pour l'exploitation
-config_usage = ConfigUsage()
-
-# Cache du niveau d'accès de la clé Grist sur le document, alimenté par
-# GET /api/config : (base_url, api_key, doc_id) -> (horodatage, niveau).
-_grist_key_access_cache: dict[tuple[str, str, str], tuple[float, str]] = {}
-
-# Taille au-delà de laquelle le cache d'accès est vidé d'un coup :
-# le nombre de clés/configs est faible, l'invalidation fine est inutile.
-_GRIST_KEY_ACCESS_CACHE_MAX_ENTRIES = 256
-
 
 @app.before_request
 def check_banned_ip() -> tuple[Response, int] | None:
@@ -273,44 +261,10 @@ def handle_http_exception(e: HTTPException):
     return error_response(str(e.description), int(e.code or 500))
 
 
-@app.route("/api/config", methods=["GET", "POST"])
+@app.route("/api/config", methods=["POST"])
 def api_config():
     """API pour la gestion de la configuration"""
-    if request.method == "GET":
-        try:
-            # L'identité vient du jeton widget, vérifié par l'authentification.
-            identity = g.get("widget_identity") or {}
-            grist_user_id = str(identity.get("userId") or "")
-            grist_doc_id = str(identity.get("docId") or "")
-
-            configs = config_manager.load_config(
-                grist_user_id=grist_user_id, grist_doc_id=grist_doc_id
-            )
-            _mark_configs_used(config["otp_config_id"] for config in configs)
-            config_manager.migrate_stored_grist_keys(configs)
-
-            # Masquer les tokens et ajouter les flags pour chaque config
-            for config in configs:
-                config["has_ds_token"] = bool(config.get("ds_api_token"))
-                config["has_grist_key"] = bool(config.get("grist_api_key"))
-                api_key = config.get("grist_api_key")
-                if api_key:
-                    # Niveau d'accès de la clé sur le document (lecture seule,
-                    # éditeur…), pour que le front puisse prévenir l'utilisateur
-                    # d'une clé qui ne peut pas écrire.
-                    config["grist_key_access"] = _cached_grist_key_access(
-                        config.get("grist_base_url") or "",
-                        api_key,
-                        str(config.get("grist_doc_id") or ""),
-                    )
-                config.pop("ds_api_token", None)
-                config.pop("grist_api_key", None)
-
-            return jsonify({"configs": configs})
-        except Exception as e:
-            return jsonify({"success": False, "message": str(e)}), 500
-
-    elif request.method == "POST":
+    if request.method == "POST":
         try:
             submitted_config = request.get_json()
 
@@ -368,7 +322,7 @@ def api_config():
                 message = "Configuration mise à jour avec succès"
             else:
                 # Noter que l'IP de la requête utilise cette configuration
-                _mark_configs_used([saved_id])
+                mark_configs_used([saved_id])
                 message = "Configuration sauvegardée avec succès"
 
             return jsonify(
@@ -730,7 +684,7 @@ def api_start_sync():
         task_id = sync_manager.start_sync(
             server_config, auto=False, force_full_sync=force_full_sync
         )
-        _mark_configs_used([server_config["otp_config_id"]])
+        mark_configs_used([server_config["otp_config_id"]])
 
         return jsonify(
             {
@@ -778,7 +732,7 @@ def api_start_sync_all():
         task_ids = sync_manager.start_sync_series(
             (grist_user_id, grist_doc_id), configs
         )
-        _mark_configs_used(config["otp_config_id"] for config in configs)
+        mark_configs_used(config["otp_config_id"] for config in configs)
 
         return jsonify(
             {
@@ -841,26 +795,6 @@ app.jinja_env.globals["vite_asset"] = vite_asset
 # --- Fonctions privées ---
 
 
-def _cached_grist_key_access(base_url: str, api_key: str, doc_id: str) -> str:
-    """Niveau d'accès de la clé sur le document, avec cache TTL en mémoire.
-
-    Renvoie un niveau explicite `unavailable` quand Grist n'a pas répondu,
-    pour distinguer une indisponibilité transitoire d'un refus d'accès.
-    """
-    cache_key = (base_url, api_key, doc_id)
-    cached = _grist_key_access_cache.get(cache_key)
-    if cached and time.monotonic() - cached[0] < GRIST_KEY_ACCESS_CACHE_TTL_SECONDS:
-        return cached[1]
-
-    level = key_access_level(base_url, api_key, doc_id)
-
-    if len(_grist_key_access_cache) >= _GRIST_KEY_ACCESS_CACHE_MAX_ENTRIES:
-        _grist_key_access_cache.clear()
-    _grist_key_access_cache[cache_key] = (time.monotonic(), level)
-
-    return level
-
-
 def _blocklist_target_ip() -> str | None:
     """
     Adresse IP à prendre en compte pour la blocklist.
@@ -902,8 +836,6 @@ def _mark_configs_used(otp_config_ids: Iterable[int]) -> None:
         log_error(
             f"Utilisation des configurations non enregistrée pour l'IP {client_ip} : {full_message_of(e)}"
         )
-
-
 def _shutdown_background_tasks() -> None:
     """
     Arrêt à la sortie du process : le scheduler d'abord, pour qu'aucun job
