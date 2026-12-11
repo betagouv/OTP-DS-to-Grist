@@ -7,13 +7,16 @@ Chaque route est protégée par le hook d'authentification de l'application
 from flask import Blueprint, g, jsonify, request
 from sqlalchemy import func, select
 
-from api.extensions import mark_configs_used, sync_manager
+from api.extensions import config_manager, mark_configs_used, sync_manager
 from api.responses import missing_config_response
 from configuration.config_manager import ConfigNotFoundError
 from database.models import SyncLog
 from database.session import SessionLocal
 from security.widget_auth import request_authorized_config
-from sync.sync_manager import missing_sync_fields
+from sync.sync_manager import (
+    SyncSeriesAlreadyRunningError,
+    missing_sync_fields,
+)
 from utils.formatter import to_local_iso
 from utils.log import log_error
 
@@ -136,4 +139,63 @@ def start_sync():
         raise
     except Exception as e:
         log_error(f"Erreur lors du démarrage de la synchronisation: {e}")
+        return jsonify({"success": False, "message": "Erreur interne du serveur"}), 500
+
+
+@sync_routes.post("/all")
+def start_sync_all():
+    """
+    Démarre la synchronisation de toutes les démarches de l'utilisateur
+    (« Tout synchroniser »), une par une. Les démarches incomplètes sont ignorées.
+    """
+    # L'identité vient du jeton widget, vérifié par l'authentification.
+    identity = g.get("widget_identity") or {}
+    grist_user_id = str(identity.get("userId") or "")
+    grist_doc_id = str(identity.get("docId") or "")
+
+    try:
+        configs = [
+            config
+            for config in config_manager.load_config(
+                grist_user_id=grist_user_id, grist_doc_id=grist_doc_id
+            )
+            if not missing_sync_fields(config)
+        ]
+
+        if not configs:
+            return jsonify(
+                {"success": False, "message": "Aucune démarche à synchroniser"}
+            ), 400
+
+        task_ids = sync_manager.start_sync_series(
+            (grist_user_id, grist_doc_id), configs
+        )
+        mark_configs_used(config["otp_config_id"] for config in configs)
+
+        return jsonify(
+            {
+                "success": True,
+                "message": "Synchronisation de toutes les démarches démarrée",
+                "syncs": [
+                    {
+                        "otp_config_id": config["otp_config_id"],
+                        "demarche_number": config["demarche_number"],
+                        "task_id": task_id,
+                    }
+                    for config, task_id in zip(configs, task_ids)
+                ],
+            }
+        )
+
+    except SyncSeriesAlreadyRunningError:
+        return jsonify(
+            {
+                "success": False,
+                "message": "Une synchronisation de toutes les démarches est déjà en cours",
+            }
+        ), 409
+    except Exception as e:
+        log_error(
+            f"Erreur lors du démarrage de la synchronisation de toutes les démarches: {e}"
+        )
         return jsonify({"success": False, "message": "Erreur interne du serveur"}), 500

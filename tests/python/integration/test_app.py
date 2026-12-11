@@ -2555,7 +2555,7 @@ class TestApiStartSyncAll:
         )
         mock_start_series.return_value = ["task_1", "task_2"]
 
-        response = client.post("/api/start-sync-all")
+        response = client.post("/api/sync/all")
 
         assert response.status_code == 200
         data = json.loads(response.data)
@@ -2588,7 +2588,7 @@ class TestApiStartSyncAll:
         )
         mock_start_series.return_value = ["task_1", "task_2", "task_3"]
 
-        client.post("/api/start-sync-all")
+        client.post("/api/sync/all")
 
         _, sent_configs = mock_start_series.call_args.args
         assert [c["otp_config_id"] for c in sent_configs] == [5, 12, 8]
@@ -2602,7 +2602,7 @@ class TestApiStartSyncAll:
         monkeypatch.setattr(app_module.config_manager, "load_config", load_config)
         mock_start_series.return_value = ["task_1"]
 
-        client.post("/api/start-sync-all")
+        client.post("/api/sync/all")
 
         load_config.assert_any_call(grist_user_id="userA", grist_doc_id="docA")
 
@@ -2615,7 +2615,7 @@ class TestApiStartSyncAll:
             lambda grist_user_id, grist_doc_id: [{"otp_config_id": None}],
         )
 
-        response = client.post("/api/start-sync-all")
+        response = client.post("/api/sync/all")
 
         assert response.status_code == 400
         assert json.loads(response.data)["success"] is False
@@ -2626,7 +2626,7 @@ class TestApiStartSyncAll:
         """Une série déjà en cours pour cet utilisateur et ce document : 409"""
         mock_start_series.side_effect = SyncSeriesAlreadyRunningError()
 
-        response = client.post("/api/start-sync-all")
+        response = client.post("/api/sync/all")
 
         assert response.status_code == 409
         data = json.loads(response.data)
@@ -2640,7 +2640,7 @@ class TestApiStartSyncAll:
         """Erreur inattendue : 500 avec message générique"""
         mock_start_series.side_effect = RuntimeError("boom")
 
-        response = client.post("/api/start-sync-all")
+        response = client.post("/api/sync/all")
 
         assert response.status_code == 500
         assert json.loads(response.data)["message"] == "Erreur interne du serveur"

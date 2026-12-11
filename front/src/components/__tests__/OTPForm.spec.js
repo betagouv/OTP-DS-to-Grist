@@ -1332,7 +1332,7 @@ describe('Sync all button', () => {
     await new Promise(process.nextTick)
     await wrapper.vm.$nextTick()
 
-    expect(globalThis.fetch).toHaveBeenCalledWith('/api/start-sync-all', { method: 'POST' })
+    expect(globalThis.fetch).toHaveBeenCalledWith('/api/sync/all', { method: 'POST' })
     const { currentTaskId, demarcheNumber, totalDemarches } = useSyncTask()
     expect(currentTaskId.value).toBe('task_1')
     expect(demarcheNumber.value).toBe('222')

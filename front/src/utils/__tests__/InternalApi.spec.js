@@ -181,7 +181,7 @@ describe('InternalApi', () => {
 
       const result = await api.startSyncAll()
 
-      expect(globalThis.fetch).toHaveBeenCalledWith('/api/start-sync-all', { method: 'POST' })
+      expect(globalThis.fetch).toHaveBeenCalledWith('/api/sync/all', { method: 'POST' })
       expect(result).toEqual(response)
     })
 
