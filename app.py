@@ -31,6 +31,7 @@ from api.responses import (
     error_response,
     missing_config_response,
 )
+from api.sync import sync_routes
 from configuration.config_manager import (
     ConfigIncompleteError,
     ConfigManager,
@@ -109,6 +110,10 @@ sync_manager = SyncManager(notify_callback=socketio.emit)
 app.secret_key = os.environ.get("FLASK_SECRET_KEY", "dev-key-change-in-production-2024")
 
 init_live_tracking(app, sync_manager)
+
+# Routes de synchronisation (préfixe /api/sync) : les autres routes /api/...
+# restent dans ce fichier en attendant leur déplacement (ticket #662)
+app.register_blueprint(sync_routes)
 
 # Journalisation via utils/log.py (print stdout), comme le reste du projet
 

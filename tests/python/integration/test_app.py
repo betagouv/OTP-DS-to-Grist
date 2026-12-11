@@ -22,7 +22,7 @@ from grist.utils import (
 from security.widget_token import WidgetTokenInvalidError, WidgetTokenUnavailableError
 from sync.scheduled_sync import DAILY_SYNC_JOB_ID
 from sync.sync_manager import SyncSeriesAlreadyRunningError
-from tests.python.integration.conftest import FAKE_VITE_JS
+from tests.python.integration.conftest import DEFAULT_IDENTITY, FAKE_VITE_JS
 
 
 def _inline_enqueue(otp_config_id, grist_doc_id, fn):
@@ -2767,3 +2767,176 @@ class TestApiSyncLogLatestByDemarche:
             "message": "Erreur interne du serveur",
         }
         mock_session.return_value.close.assert_called_once()
+
+
+class TestApiSyncLatestByDocument:
+    """GET /api/sync/latest/by-document : dernières synchros de chaque démarche du
+    document du jeton widget, lisibles même sans aucune configuration sauvegardée."""
+
+    BASE_URL_HEADERS = {"X-Grist-Base-Url": "https://grist.example.com/api"}
+
+    def _no_saved_config(self, monkeypatch):
+        monkeypatch.setattr(
+            app_module.config_manager,
+            "load_config",
+            lambda grist_user_id, grist_doc_id: [],
+        )
+
+    def _stub_latest_syncs(self, mock_session, syncs):
+        mock_session.return_value.scalars.return_value = syncs
+
+    @staticmethod
+    def _sync_log(demarche_number, **overrides):
+        fields = {
+            "demarche_number": demarche_number,
+            "timestamp": datetime(2026, 11, 2, 13, 41, tzinfo=timezone.utc),
+            "status": "success",
+            "success_count": 14,
+            "error_count": 0,
+            "message": "Synchronisation terminée",
+            "auto": True,
+        }
+        return SimpleNamespace(**{**fields, **overrides})
+
+    @patch("api.sync.SessionLocal")
+    def test_returns_latest_sync_of_each_demarche_without_any_saved_config(
+        self, mock_session, client, monkeypatch
+    ):
+        """Une ligne par démarche du document, même sans configuration sauvegardée"""
+        self._no_saved_config(monkeypatch)
+        self._stub_latest_syncs(
+            mock_session,
+            [
+                self._sync_log("111"),
+                self._sync_log(
+                    "222", status="error", message="Token DN périmé", auto=False
+                ),
+            ],
+        )
+
+        response = client.get(
+            "/api/sync/latest/by-document", headers=self.BASE_URL_HEADERS
+        )
+
+        assert response.status_code == 200
+        data = json.loads(response.data)
+        assert data["success"] is True
+        assert data["syncs"] == [
+            {
+                "demarche_number": "111",
+                "timestamp": "2026-11-02T14:41:00",
+                "status": "success",
+                "success_count": 14,
+                "error_count": 0,
+                "message": "Synchronisation terminée",
+                "auto": True,
+            },
+            {
+                "demarche_number": "222",
+                "timestamp": "2026-11-02T14:41:00",
+                "status": "error",
+                "success_count": 14,
+                "error_count": 0,
+                "message": "Token DN périmé",
+                "auto": False,
+            },
+        ]
+        mock_session.return_value.close.assert_called_once()
+
+    @patch("api.sync.SessionLocal")
+    def test_uses_doc_id_from_widget_identity_not_from_query(
+        self, mock_session, client, monkeypatch
+    ):
+        """Le document filtré est celui de l'identité validée du jeton, jamais un
+        paramètre de requête"""
+        self._no_saved_config(monkeypatch)
+        self._stub_latest_syncs(mock_session, [])
+
+        response = client.get(
+            "/api/sync/latest/by-document?grist_doc_id=pirate-doc",
+            headers=self.BASE_URL_HEADERS,
+        )
+
+        assert response.status_code == 200
+        statements = [
+            call_.args[0] for call_ in mock_session.return_value.scalars.call_args_list
+        ]
+        compiled = "\n".join(
+            str(statement.compile(compile_kwargs={"literal_binds": True}))
+            for statement in statements
+        )
+        assert "'docA'" in compiled
+        assert "pirate-doc" not in compiled
+
+    @patch("api.sync.SessionLocal")
+    def test_response_exposes_no_config_id_no_user_id_no_error_details(
+        self, mock_session, client, monkeypatch
+    ):
+        """Ni otp_config_id, ni grist_user_id, ni le détail des erreurs par dossier"""
+        self._no_saved_config(monkeypatch)
+        self._stub_latest_syncs(mock_session, [self._sync_log("111")])
+
+        response = client.get(
+            "/api/sync/latest/by-document", headers=self.BASE_URL_HEADERS
+        )
+
+        assert response.status_code == 200
+        assert set(json.loads(response.data)["syncs"][0]) == {
+            "demarche_number",
+            "timestamp",
+            "status",
+            "success_count",
+            "error_count",
+            "message",
+            "auto",
+        }
+
+    @patch("api.sync.SessionLocal")
+    def test_no_sync_returns_empty_list(self, mock_session, client, monkeypatch):
+        """Document sans historique → liste vide, toujours sans configuration"""
+        self._no_saved_config(monkeypatch)
+        self._stub_latest_syncs(mock_session, [])
+
+        response = client.get(
+            "/api/sync/latest/by-document", headers=self.BASE_URL_HEADERS
+        )
+
+        assert response.status_code == 200
+        assert json.loads(response.data) == {"success": True, "syncs": []}
+
+    @patch("api.sync.SessionLocal")
+    def test_internal_error_returns_generic_message(
+        self, mock_session, client, monkeypatch
+    ):
+        """Une erreur de lecture ne renvoie pas son détail au client"""
+        self._no_saved_config(monkeypatch)
+        mock_session.return_value.scalars.side_effect = RuntimeError(
+            "connexion perdue: postgresql://secret"
+        )
+
+        response = client.get(
+            "/api/sync/latest/by-document", headers=self.BASE_URL_HEADERS
+        )
+
+        assert response.status_code == 500
+        assert json.loads(response.data) == {
+            "success": False,
+            "message": "Erreur interne du serveur",
+        }
+        mock_session.return_value.close.assert_called_once()
+
+    def test_requires_widget_token(self, client):
+        client.anonymous = True
+
+        response = client.get("/api/sync/latest/by-document")
+
+        assert response.status_code == 401
+
+    def test_read_only_widget_token_is_refused(self, client):
+        client.identity = {**DEFAULT_IDENTITY, "readOnly": True}
+
+        response = client.get(
+            "/api/sync/latest/by-document", headers=self.BASE_URL_HEADERS
+        )
+
+        assert response.status_code == 403
