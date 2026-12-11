@@ -37,7 +37,8 @@ def _serve() -> None:
 
     import logging
 
-    from app import app, socketio
+    from api.extensions import socketio
+    from app import app
     from utils.log import log
 
     # Désactiver les logs de werkzeug pour les requêtes statiques
