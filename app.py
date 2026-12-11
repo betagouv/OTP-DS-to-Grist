@@ -31,30 +31,27 @@ from api.responses import (
     error_response,
     missing_config_response,
 )
-from configuration.config_manager import (
-    ConfigIncompleteError,
-    ConfigManager,
-    ConfigNotFoundError,
-)
+from configuration.config_manager import ConfigManager
+from configuration.exceptions import ConfigIncompleteError, ConfigNotFoundError
 from configuration.config_usage import ConfigUsage
 from database.models import OtpConfiguration, SyncLog, UserSchedule
 from database.session import SessionLocal
 from dn.client import (
-    DemarcheAccessError,
-    DnUnavailableError,
     get_groups,
     require_demarche_access,
 )
-from grist.base_url import (
+from dn.exceptions import DemarcheAccessError, DnUnavailableError
+from grist.exceptions import (
     GristBaseUrlImmutableError,
-    GristBaseUrlNotAllowedError
+    GristBaseUrlNotAllowedError,
+    GristKeyAccessError,
+    ServiceAccountsNotEnabledError,
 )
 from grist.service_account import (
-    ServiceAccountsNotEnabledError,
     check_grist_key,
     resolve_grist_api_key,
 )
-from grist.utils import GristKeyAccessError, key_access_level
+from grist.utils import key_access_level
 from security.ip_blocklist import (
     is_whitelisted,
     parse_whitelist,
@@ -70,11 +67,11 @@ from sync.scheduled_sync import (
     register_daily_sync_job,
     scheduler,
 )
+from sync.exceptions import SyncSeriesAlreadyRunningError
 from sync.live_tracking import init_live_tracking, socketio
 from sync.sequencer import sequencer
 from sync.sync_manager import (
     SyncManager,
-    SyncSeriesAlreadyRunningError,
     missing_sync_fields,
 )
 from utils.formatter import to_local_iso

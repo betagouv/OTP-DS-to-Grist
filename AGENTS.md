@@ -104,6 +104,8 @@ obsolète et fragile. Décrire le rôle et les responsabilités, pas l'inventair
 ## Conventions
 
 Consulter les fichiers de config à la racine (`eslint.config.js`, `pyproject.toml`) pour les règles de code.
+Exceptions : toute exception levée hérite d'`OTPException` (`utils/exceptions.py`, règle détaillée dans `utils/README.md`) ;
+pas de `raise Exception` nu ; double héritage `ValueError`/`RuntimeError` quand un `except` existant en dépend.
 Conventions de nommage : standards Python (PEP 8) et JS.
 Nommer un module, une classe ou une fonction d'après le service rendu à son consommateur, pas
 d'après la façon dont il est rendu (éviter les suffixes techniques comme `Store`, `Manager`,

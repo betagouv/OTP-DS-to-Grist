@@ -9,19 +9,21 @@ import requests
 
 import app as app_module
 from app import ConfigManager, sync_manager
-from configuration.config_manager import ConfigIncompleteError, ConfigNotFoundError
-from dn.client import DemarcheNoAccessError, DnUnavailableError
-from grist.base_url import GristBaseUrlImmutableError, GristBaseUrlNotAllowedError
+from configuration.exceptions import ConfigIncompleteError, ConfigNotFoundError
+from dn.exceptions import DemarcheNoAccessError, DnUnavailableError
 from grist.client import GristClient
-from grist.service_account import ResolvedGristKey, ServiceAccountsNotEnabledError
-from grist.utils import (
+from grist.exceptions import (
+    GristBaseUrlImmutableError,
+    GristBaseUrlNotAllowedError,
     GristKeyInsufficientAccessError,
     GristKeyNoAccessError,
     GristUnavailableError,
+    ServiceAccountsNotEnabledError,
 )
-from security.widget_token import WidgetTokenInvalidError, WidgetTokenUnavailableError
+from grist.service_account import ResolvedGristKey
+from security.exceptions import WidgetTokenInvalidError, WidgetTokenUnavailableError
 from sync.scheduled_sync import DAILY_SYNC_JOB_ID
-from sync.sync_manager import SyncSeriesAlreadyRunningError
+from sync.exceptions import SyncSeriesAlreadyRunningError
 from tests.python.integration.conftest import FAKE_VITE_JS
 
 

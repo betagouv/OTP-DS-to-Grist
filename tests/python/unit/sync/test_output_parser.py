@@ -5,8 +5,8 @@ import re
 import subprocess
 from unittest.mock import MagicMock
 
+from sync.exceptions import SyncLogValuesParseError
 from sync.output_parser import (
-    SyncLogValuesParseError,
     _parse_success_count,
     _parse_error_count,
     _parse_sync_log_values,

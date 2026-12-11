@@ -6,6 +6,13 @@ import requests
 from dotenv import load_dotenv
 
 from dn.constants import DISPLAY_CHAMP_TYPES
+from dn.exceptions import (
+    DemarcheAccessError,
+    DemarcheNoAccessError,
+    DnGraphQLError,
+    DnTokenNotConfiguredError,
+    DnUnavailableError,
+)
 from dn.extract import get_clean_schema, get_no_data_descriptor_ids
 from utils.constants import DEMARCHES_API_URL
 from utils.log import log, log_error
@@ -498,26 +505,6 @@ DEMARCHES_MAX_RANDOM_DELAY_SECONDS = int(
 )
 
 
-class DemarcheAccessError(Exception):
-    """Le jeton DN ne permet pas de lire la démarche."""
-
-
-class DemarcheNoAccessError(DemarcheAccessError):
-    """DN refuse l'accès : jeton invalide ou expiré, démarche introuvable."""
-
-
-class DnUnavailableError(DemarcheAccessError):
-    """DN sans réponse exploitable : délai dépassé, connexion impossible, 5xx, 429."""
-
-
-class DnGraphQLError(Exception):
-    """Réponse de DN porteuse d'erreurs GraphQL."""
-
-    def __init__(self, messages: list[str]):
-        self.messages = messages
-        super().__init__(f"GraphQL errors: {', '.join(messages)}")
-
-
 def get_session_with_retries() -> RateLimitedSession:
     """
     Retourne une session HTTP avec retry (singleton).
@@ -583,7 +570,7 @@ def iter_demarche_dossier_pages(
         d'affichage (en-têtes de section, explications).
     """
     if not API_TOKEN:
-        raise ValueError("Le token d'API n'est pas configuré.")
+        raise DnTokenNotConfiguredError("Le token d'API n'est pas configuré.")
 
     page_size = min(page_size, PAGE_SIZE_DOSSIERS_MAX)
 
@@ -632,7 +619,7 @@ def iter_demarche_dossier_pages(
         if "errors" in result:
             messages = [e.get("message", "") for e in result["errors"]]
             if any("permissions" not in message for message in messages):
-                raise Exception(f"GraphQL errors: {', '.join(messages)}")
+                raise DnGraphQLError(messages)
             log(
                 f"[DOSSIERS] {len(messages)} dossier(s) masqué(s) par les "
                 f"permissions : {', '.join(messages)}"
@@ -745,7 +732,7 @@ def get_demarche_groupe_numbers(
 
     demarche = (result.get("data") or {}).get("demarche")
     if demarche is None:
-        raise Exception(
+        raise DemarcheNoAccessError(
             f"Démarche {demarche_number} inaccessible : groupes instructeurs illisibles"
         )
 
@@ -1098,14 +1085,14 @@ def get_demarche_descriptors(demarche_number: int) -> dict[str, Any]:
     )
 
     if not result.get("data") or not result["data"].get("demarche"):
-        raise Exception(
+        raise DemarcheNoAccessError(
             f"Aucune donnée de démarche trouvée pour le numéro {demarche_number}"
         )
 
     demarche = result["data"]["demarche"]
 
     if not demarche.get("activeRevision"):
-        raise Exception(
+        raise DemarcheAccessError(
             f"Aucune révision active trouvée pour la démarche {demarche_number}"
         )
 
@@ -1229,7 +1216,7 @@ def _post_graphql(
     """
     api_token = token or API_TOKEN
     if not api_token:
-        raise ValueError("Le token d'API n'est pas configuré.")
+        raise DnTokenNotConfiguredError("Le token d'API n'est pas configuré.")
 
     if session is None:
         session = get_session_with_retries()

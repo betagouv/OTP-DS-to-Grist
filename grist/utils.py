@@ -14,8 +14,13 @@ from typing import Any
 
 from requests.exceptions import HTTPError
 
-from grist.base_url import GristBaseUrlNotAllowedError
 from grist.client import GristClient
+from grist.exceptions import (
+    GristBaseUrlNotAllowedError,
+    GristKeyInsufficientAccessError,
+    GristKeyNoAccessError,
+    GristUnavailableError,
+)
 from utils.log import log_error
 
 # Seul niveau d'accès de la clé API qui permet de synchroniser : la
@@ -27,34 +32,6 @@ GRIST_OWNER_ACCESS = "owners"
 # document, ou Grist injoignable (transitoire, à ne pas confondre avec un refus).
 GRIST_KEY_NO_ACCESS = "no-access"
 GRIST_KEY_ACCESS_UNAVAILABLE = "unavailable"
-
-
-class GristKeyAccessError(Exception):
-    """La clé API Grist ne permet pas de synchroniser le document."""
-
-
-class GristKeyNoAccessError(GristKeyAccessError):
-    """La clé API ne voit pas le document (401, 403 ou 404)."""
-
-    def __init__(self, status_code: int | None = None, response_text: str = "") -> None:
-        super().__init__("Clé API sans accès au document Grist")
-        self.status_code = status_code
-        self.response_text = response_text
-
-
-class GristKeyInsufficientAccessError(GristKeyAccessError):
-    """La clé API voit le document sans en être propriétaire."""
-
-    def __init__(self, access_level: str | None) -> None:
-        super().__init__("Accès propriétaire requis sur le document Grist")
-        self.access_level = access_level
-
-
-class GristUnavailableError(GristKeyAccessError):
-    """Grist n'a pas donné de réponse exploitable : l'accès n'est pas vérifié."""
-
-    def __init__(self) -> None:
-        super().__init__("Grist indisponible")
 
 
 def require_owner_access(base_url: str, api_key: str, doc_id: str) -> dict[str, Any]:

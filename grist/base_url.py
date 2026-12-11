@@ -20,19 +20,12 @@ sous-domaines du suffixe, pas le suffixe lui-même.
 from collections.abc import Iterable
 from urllib.parse import urlsplit
 
+from grist.exceptions import GristBaseUrlNotAllowedError, GristBaseUrlWhitelistError
 from utils.constants import GRIST_BASE_URL_WHITELIST
 
 # Préfixe d'une entrée joker : « *.suffixe » couvre tous les sous-domaines de
 # « suffixe ».
 WILDCARD_PREFIX = "*."
-
-
-class GristBaseUrlNotAllowedError(ValueError):
-    """L'URL de base Grist ne désigne pas une instance autorisée."""
-
-
-class GristBaseUrlImmutableError(ValueError):
-    """Tentative de modification de l'URL de base d'une configuration."""
 
 
 def normalize_base_url(url: str | None) -> str:
@@ -80,7 +73,7 @@ def parse_base_url_whitelist(entries: Iterable[str]) -> tuple[str, ...]:
         if entry.startswith(WILDCARD_PREFIX):
             suffix = normalize_base_url(entry[len(WILDCARD_PREFIX) :])
             if not suffix:
-                raise ValueError(
+                raise GristBaseUrlWhitelistError(
                     "Joker invalide dans GRIST_BASE_URL_WHITELIST : "
                     f"{entry!r} (attendu « *.domaine »)"
                 )
@@ -88,14 +81,14 @@ def parse_base_url_whitelist(entries: Iterable[str]) -> tuple[str, ...]:
             continue
 
         if entry == "*":
-            raise ValueError(
+            raise GristBaseUrlWhitelistError(
                 f"Joker invalide dans GRIST_BASE_URL_WHITELIST : {entry!r} "
                 "(attendu « *.domaine »)"
             )
 
         host = normalize_base_url(entry)
         if not host:
-            raise ValueError(
+            raise GristBaseUrlWhitelistError(
                 f"Entrée invalide dans GRIST_BASE_URL_WHITELIST : {entry!r} "
                 "(aucun domaine exploitable)"
             )

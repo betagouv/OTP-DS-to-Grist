@@ -50,7 +50,8 @@ class TestIncrementalSyncDates:
             "otp_config_id": otp_config_id,
         }
         with (
-            patch("sync.sync_manager.grist_doc_access_level", return_value="owners"),
+            patch("sync.sync_manager.require_owner_access", return_value={"access": "owners"}),
+            patch("sync.sync_manager.require_demarche_access"),
             patch("sync.sync_manager.ConfigManager"),
             patch("subprocess.Popen", return_value=_process(stdout)) as popen,
         ):

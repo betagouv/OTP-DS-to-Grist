@@ -7,6 +7,14 @@ from typing import Any
 import requests
 
 from grist.base_url import assert_base_url_allowed
+from grist.exceptions import (
+    GristApplyRefusedError,
+    GristDocumentIdMissingError,
+    GristInvalidColumnError,
+    GristPageNotFoundError,
+    GristReadError,
+    _error_detail,
+)
 from grist.pages import (
     COLUMNS_TABLE,
     PAGES_TABLE,
@@ -41,22 +49,6 @@ GRIST_MAX_BODY_BYTES = 1024 * 1024
 # Poids de l'enveloppe `{"records": [ … ]}` : le reste du corps vient des
 # enregistrements sérialisés et de leur virgule séparatrice (2 octets chacun).
 _RECORDS_PAYLOAD_BASE_BYTES = 13
-
-class GristReadError(Exception):
-    """
-    Lecture d'une table Grist en échec.
-
-    Une lecture en échec ne doit jamais être confondue avec une table vide :
-    l'appelant créerait alors en doublon tout ce qui existe déjà.
-    """
-
-    def __init__(self, table_id: str, response: requests.Response) -> None:
-        self.table_id: str = table_id
-        self.status_code: int = response.status_code
-        super().__init__(
-            f"Grist n'a pas pu lire la table {table_id} "
-            f"({response.status_code} : {_error_detail(response)})"
-        )
 
 
 @dataclass
@@ -126,7 +118,7 @@ class GristClient:
 
     def get_existing_dossier_numbers(self, table_id: str) -> dict[str, int]:
         if not self.doc_id:
-            raise ValueError("Document ID is required")
+            raise GristDocumentIdMissingError("Document ID is required")
 
         log_progress.log("Récupération des enregistrements existants")
 
@@ -177,10 +169,12 @@ class GristClient:
 
     def get_document_info(self, timeout: float | None = 10) -> dict[str, Any]:
         if not self.doc_id:
-            raise ValueError("Document ID is required")
+            raise GristDocumentIdMissingError("Document ID is required")
+
         url = f"{self.base_url}/docs/{self.doc_id}"
         log_verbose(f"GET {url}")
         response = self._get_session().get(url, headers=self.headers, timeout=timeout)
+
         if response.status_code != 200:
             log_error(f"Erreur {response.status_code}: {response.text}")
             response.raise_for_status()
@@ -231,7 +225,7 @@ class GristClient:
         ("owners", "editors", ...).
         """
         if not self.doc_id:
-            raise ValueError("Document ID is required")
+            raise GristDocumentIdMissingError("Document ID is required")
 
         url = f"{self.base_url}/docs/{self.doc_id}/access"
         log_verbose(f"PATCH {url}")
@@ -254,7 +248,7 @@ class GristClient:
         traduit ici en une simple liste de champs, un dict par ligne.
         """
         if not self.doc_id:
-            raise ValueError("Document ID is required")
+            raise GristDocumentIdMissingError("Document ID is required")
 
         url = f"{self.base_url}/docs/{self.doc_id}/sql"
         log_verbose(f"GET {url} : {sql}")
@@ -271,7 +265,7 @@ class GristClient:
 
     def list_tables(self) -> dict[str, Any]:
         if not self.doc_id:
-            raise ValueError("Document ID is required")
+            raise GristDocumentIdMissingError("Document ID is required")
 
         url = f"{self.base_url}/docs/{self.doc_id}/tables"
         log_verbose(f"GET {url}")
@@ -287,7 +281,7 @@ class GristClient:
         self, table_id: str, columns: list[dict[str, Any]]
     ) -> dict[str, Any]:
         if not self.doc_id:
-            raise ValueError("Document ID is required")
+            raise GristDocumentIdMissingError("Document ID is required")
 
         url = f"{self.base_url}/docs/{self.doc_id}/tables"
         data = {"tables": [{"id": table_id, "columns": columns}]}
@@ -295,9 +289,10 @@ class GristClient:
 
         for col in columns:
             if "id" not in col or not col["id"]:
-                raise ValueError(f"Column missing id: {col}")
+                raise GristInvalidColumnError(f"Column missing id: {col}")
+
             if "type" not in col or not col["type"]:
-                raise ValueError(f"Column missing type: {col}")
+                raise GristInvalidColumnError(f"Column missing type: {col}")
 
         response = self._get_session().post(url, headers=self.headers, json=data)
         if response.status_code != 200:
@@ -355,7 +350,7 @@ class GristClient:
         Retourne un dict vide en cas d'erreur.
         """
         if not self.doc_id:
-            raise ValueError("Document ID is required")
+            raise GristDocumentIdMissingError("Document ID is required")
 
         url = f"{self.base_url}/docs/{self.doc_id}/tables/{table_id}/columns"
         log_verbose(f"GET {url}")
@@ -382,7 +377,7 @@ class GristClient:
         Retourne la réponse HTTP brute : l'appelant gère lui-même le statut.
         """
         if not self.doc_id:
-            raise ValueError("Document ID is required")
+            raise GristDocumentIdMissingError("Document ID is required")
 
         url = f"{self.base_url}/docs/{self.doc_id}/tables/{table_id}/records"
         log_verbose(f"GET {url}")
@@ -400,7 +395,7 @@ class GristClient:
         lui-même le statut.
         """
         if not self.doc_id:
-            raise ValueError("Document ID is required")
+            raise GristDocumentIdMissingError("Document ID is required")
 
         url = f"{self.base_url}/docs/{self.doc_id}/tables/{table_id}/columns"
         log_verbose(f"POST {url}")
@@ -420,7 +415,7 @@ class GristClient:
         Retourne la réponse HTTP brute : l'appelant gère lui-même le statut.
         """
         if not self.doc_id:
-            raise ValueError("Document ID is required")
+            raise GristDocumentIdMissingError("Document ID is required")
 
         url = f"{self.base_url}/docs/{self.doc_id}/tables/{table_id}/records"
         log_verbose(f"POST {url}")
@@ -440,7 +435,7 @@ class GristClient:
         Retourne la réponse HTTP brute : l'appelant gère lui-même le statut.
         """
         if not self.doc_id:
-            raise ValueError("Document ID is required")
+            raise GristDocumentIdMissingError("Document ID is required")
 
         url = f"{self.base_url}/docs/{self.doc_id}/tables/{table_id}/records"
         log_verbose(f"PATCH {url}")
@@ -459,7 +454,7 @@ class GristClient:
         Retourne la réponse HTTP brute : l'appelant gère lui-même le statut.
         """
         if not self.doc_id:
-            raise ValueError("Document ID is required")
+            raise GristDocumentIdMissingError("Document ID is required")
 
         url = f"{self.base_url}/docs/{self.doc_id}/tables/{table_id}/records/delete"
         log_verbose(f"POST {url}")
@@ -475,7 +470,7 @@ class GristClient:
         Retourne la réponse HTTP brute : l'appelant gère lui-même le statut.
         """
         if not self.doc_id:
-            raise ValueError("Document ID is required")
+            raise GristDocumentIdMissingError("Document ID is required")
 
         url = f"{self.base_url}/docs/{self.doc_id}/apply"
         log_verbose(f"POST {url} : {len(actions)} action(s)")
@@ -500,7 +495,7 @@ class GristClient:
             existing_records: Cache optionnel des enregistrements existants (dict)
         """
         if not self.doc_id:
-            raise ValueError("Document ID is required")
+            raise GristDocumentIdMissingError("Document ID is required")
 
         # Utiliser le cache s'il est fourni, même vide (table encore vide) :
         # le relire ici remplacerait le dict de l'appelant, qui ne recevrait
@@ -744,7 +739,9 @@ class GristClient:
         )
 
         if not folded_actions:
-            raise RuntimeError(f"page de la table {created_table_id} introuvable")
+            raise GristPageNotFoundError(
+                f"page de la table {created_table_id} introuvable"
+            )
 
         widget_actions = get_html_widget_actions(
             tables,
@@ -754,7 +751,7 @@ class GristClient:
             get_parent_page_html(demarche_number),
         )
         if not widget_actions:
-            raise RuntimeError(
+            raise GristPageNotFoundError(
                 f"section ou colonne Html de la table {created_table_id} introuvable"
             )
 
@@ -775,7 +772,7 @@ class GristClient:
     def _apply_or_raise(self, actions: list[Any]) -> None:
         response = self.apply_user_actions(actions)
         if response.status_code != 200:
-            raise RuntimeError(
+            raise GristApplyRefusedError(
                 f"/apply refusé ({response.status_code} : {_error_detail(response)})"
             )
 
@@ -974,18 +971,6 @@ def _write_error(operation: str, table_id: str, response: requests.Response) -> 
     et réponse."""
     detail = _error_detail(response)
     return f"{operation} dans {table_id} : {response.status_code} - {detail}"
-
-
-def _error_detail(response: requests.Response) -> str:
-    """Message d'erreur renvoyé par Grist (champ `error`), sinon début du corps."""
-    try:
-        body = response.json()
-    except ValueError:
-        body = None
-    if isinstance(body, dict) and body.get("error"):
-        return str(body["error"])
-
-    return str(response.text)[:200]
 
 
 def _created_column_ids(response: requests.Response) -> list[str]:

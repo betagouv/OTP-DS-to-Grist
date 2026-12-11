@@ -22,17 +22,17 @@ import pytest
 
 import sync.sync_manager as sync_manager_module
 from database.models import SyncLog
-from dn.client import DemarcheNoAccessError, DnUnavailableError
-from grist.utils import (
+from dn.exceptions import DemarcheNoAccessError, DnUnavailableError
+from grist.exceptions import (
     GristKeyInsufficientAccessError,
     GristKeyNoAccessError,
     GristUnavailableError,
 )
 from sync.filters import build_filters_cache_key
 from utils.log import SYNC_ERRORS_PREFIX
+from sync.exceptions import SyncSeriesAlreadyRunningError
 from sync.sync_manager import (
     SyncManager,
-    SyncSeriesAlreadyRunningError,
     missing_sync_fields,
 )
 
@@ -1464,6 +1464,7 @@ class TestSyncManager:
         assert result["success"] is False
         assert result["error_code"] == 2
         assert "droits de propriétaire" in result["message"]
+        assert "viewers" in result["message"]
         mock_subprocess.assert_not_called()
 
         sync_log = mock_db.add.call_args[0][0]
@@ -1502,6 +1503,7 @@ class TestSyncManager:
         assert result["success"] is False
         assert result["error_code"] == 2
         assert "droits de propriétaire" in result["message"]
+        assert "editors" in result["message"]
         mock_subprocess.assert_not_called()
 
     @patch("sync.sync_manager.SessionLocal")
@@ -1509,8 +1511,10 @@ class TestSyncManager:
     def test_run_synchronization_task_refuses_key_without_access(
         self, mock_subprocess, mock_session_local
     ):
-        """Une clé sans accès au document bloque la synchro"""
-        self.grist_access_mock.side_effect = GristKeyNoAccessError()
+        """Une clé sans accès au document bloque la synchro, avec le détail HTTP"""
+        self.grist_access_mock.side_effect = GristKeyNoAccessError(
+            404, '{"error":"document not found"}'
+        )
         # Sortie simulée : si la synchro passait quand même, le test échouerait
         # sur les assertions au lieu de bloquer sur la lecture du sous-processus
         mock_subprocess.return_value = create_mock_process(
@@ -1533,7 +1537,39 @@ class TestSyncManager:
 
         assert result["success"] is False
         assert result["error_code"] == 2
-        assert "droits de propriétaire" in result["message"]
+        assert "pas accès au document Grist" in result["message"]
+        assert "HTTP 404" in result["message"]
+        assert "document not found" in result["message"]
+        mock_subprocess.assert_not_called()
+
+    @patch("sync.sync_manager.SessionLocal")
+    @patch("subprocess.Popen")
+    def test_run_synchronization_task_refuses_expired_service_account(
+        self, mock_subprocess, mock_session_local
+    ):
+        """Un compte de service expiré (401) a son propre message explicite"""
+        self.grist_access_mock.side_effect = GristKeyNoAccessError(
+            401, '{"error":"Bad request: Service Account has expired"}'
+        )
+        mock_subprocess.return_value = create_mock_process(
+            "Dossiers traités avec succès: 1\nTotal dossiers traités: 1\n"
+        )
+        mock_session_local.return_value = MagicMock()
+
+        config = {
+            "ds_api_token": "test_token",
+            "demarche_number": "12345",
+            "grist_api_key": "expired_key",
+            "grist_doc_id": "test_doc",
+        }
+
+        result = self.manager.run_synchronization_task(
+            config, progress_callback=_ignore_progress
+        )
+
+        assert result["success"] is False
+        assert result["error_code"] == 2
+        assert "compte de service Grist a expiré" in result["message"]
         mock_subprocess.assert_not_called()
 
     @patch("sync.sync_manager.SessionLocal")

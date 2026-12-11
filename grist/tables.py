@@ -10,6 +10,7 @@ from typing import Any
 from dn.client import get_demandeur_type
 from dn.extract import get_no_data_descriptor_ids, pj_ocr_sub_label
 from grist.client import GristClient
+from grist.exceptions import GristReadError
 from grist.utils import normalize_column_name
 from utils.log import log, log_error
 
@@ -795,6 +796,51 @@ def create_avis_table(client: GristClient, demarche_number: int | str) -> str:
     )
 
     return result["tables"][0]["id"]
+
+
+def upsert_avis_records(
+    client: GristClient, table_id: str, all_avis_records: list[dict[str, Any]]
+) -> tuple[int, int]:
+    """
+    Insère ou met à jour des avis dans une table Grist, par upsert sur avis_id.
+
+    Args:
+        client: Instance de GristClient
+        table_id: ID de la table Grist des avis
+        all_avis_records: Liste des dicts d'avis à écrire
+
+    Returns:
+        tuple[int, int]: (nb créés, nb mis à jour)
+    """
+    log(f"  Upsert de {len(all_avis_records)} avis...")
+
+    # Récupérer existants pour upsert par avis_id
+    existing_avis = {}
+    response = client.get_records(table_id)
+    if response.status_code != 200:
+        raise GristReadError(table_id, response)
+    for record in response.json().get("records", []):
+        avis_id = record.get("fields", {}).get("avis_id")
+        if avis_id:
+            existing_avis[avis_id] = record.get("id")
+
+    to_create = []
+    to_update = []
+    for avis in all_avis_records:
+        avis_id = avis.get("avis_id")
+        if avis_id in existing_avis:
+            to_update.append({"id": existing_avis[avis_id], "fields": avis})
+        else:
+            to_create.append(avis)
+
+    if to_create:
+        client.post_records(table_id, [{"fields": r} for r in to_create])
+        log(f"   {len(to_create)} avis créé(s)")
+    if to_update:
+        client.patch_records(table_id, to_update)
+        log(f"   {len(to_update)} avis mis à jour")
+
+    return len(to_create), len(to_update)
 
 
 # --- Helpers privés (module) ---
