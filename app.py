@@ -33,7 +33,7 @@ from api.extensions import (
     sequencer,
     sync_manager,
 )
-from api.responses import error_response, missing_config_response
+from api.responses import error_response
 from api.sync import sync_routes
 from configuration.config_manager import ConfigNotFoundError
 from database.models import SyncLog
@@ -49,7 +49,7 @@ from security.ip_blocklist import (
     should_ignore_path,
 )
 from security.ip_blocklist_store import IpBlocklistStore
-from security.widget_auth import authorize_request, request_authorized_config
+from security.widget_auth import authorize_request
 from sync.scheduled_sync import register_daily_sync_job
 from sync.live_tracking import init_live_tracking
 from sync.sync_manager import (
@@ -294,62 +294,6 @@ def api_sync_log_latest_by_demarche():
         return jsonify({"success": False, "message": "Erreur interne du serveur"}), 500
     finally:
         db.close()
-
-
-@app.route("/api/start-sync", methods=["POST"])
-def api_start_sync():
-    """API pour démarrer la synchronisation - Version sécurisée"""
-    try:
-        data = request.get_json(silent=True) or {}
-
-        # La configuration exécutée est celle autorisée par le hook
-        # d'authentification ; l'ID n'est jamais relu depuis le corps.
-        server_config, requested_config_id = request_authorized_config()
-        if server_config is None:
-            return missing_config_response(
-                requested_config_id, "ID de configuration requis"
-            )
-        # Synchro complète demandée par l'utilisateur : booléen strict, pour
-        # qu'une valeur mal formée ne lance pas une synchro incrémentale
-        force_full_sync = data.get("force_full_sync", False)
-        if not isinstance(force_full_sync, bool):
-            return jsonify(
-                {"success": False, "message": "force_full_sync doit être un booléen"}
-            ), 400
-
-        # Validation simple de la configuration serveur
-        missing_fields = missing_sync_fields(server_config)
-
-        if missing_fields:
-            return jsonify(
-                {
-                    "success": False,
-                    "message": f"Configuration incomplète. Champs manquants: {', '.join(missing_fields)}",
-                    "missing_fields": missing_fields,
-                }
-            ), 400
-
-        # Démarrer la tâche avec la configuration serveur sécurisée
-        task_id = sync_manager.start_sync(
-            server_config, auto=False, force_full_sync=force_full_sync
-        )
-        mark_configs_used([server_config["otp_config_id"]])
-
-        return jsonify(
-            {
-                "success": True,
-                "task_id": task_id,
-                "message": "Synchronisation démarrée",
-                "demarche_number": server_config["demarche_number"],
-                "doc_id": server_config["grist_doc_id"],
-            }
-        )
-
-    except ConfigNotFoundError:
-        raise
-    except Exception as e:
-        log_error(f"Erreur lors du démarrage de la synchronisation: {e}")
-        return jsonify({"success": False, "message": "Erreur interne du serveur"}), 500
 
 
 @app.route("/api/start-sync-all", methods=["POST"])

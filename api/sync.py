@@ -4,11 +4,16 @@ Chaque route est protégée par le hook d'authentification de l'application
 (jeton widget validé par Grist, accès éditeur requis).
 """
 
-from flask import Blueprint, g, jsonify
+from flask import Blueprint, g, jsonify, request
 from sqlalchemy import func, select
 
+from api.extensions import mark_configs_used, sync_manager
+from api.responses import missing_config_response
+from configuration.config_manager import ConfigNotFoundError
 from database.models import SyncLog
 from database.session import SessionLocal
+from security.widget_auth import request_authorized_config
+from sync.sync_manager import missing_sync_fields
 from utils.formatter import to_local_iso
 from utils.log import log_error
 
@@ -76,3 +81,59 @@ def latest_by_document():
 
     finally:
         db.close()
+
+
+@sync_routes.post("")
+def start_sync():
+    """Démarre la synchronisation manuelle de la configuration autorisée."""
+    try:
+        data = request.get_json(silent=True) or {}
+
+        # La configuration exécutée est celle autorisée par le hook
+        # d'authentification ; l'ID n'est jamais relu depuis le corps.
+        server_config, requested_config_id = request_authorized_config()
+        if server_config is None:
+            return missing_config_response(
+                requested_config_id, "ID de configuration requis"
+            )
+        # Synchro complète demandée par l'utilisateur : booléen strict, pour
+        # qu'une valeur mal formée ne lance pas une synchro incrémentale
+        force_full_sync = data.get("force_full_sync", False)
+        if not isinstance(force_full_sync, bool):
+            return jsonify(
+                {"success": False, "message": "force_full_sync doit être un booléen"}
+            ), 400
+
+        # Validation simple de la configuration serveur
+        missing_fields = missing_sync_fields(server_config)
+
+        if missing_fields:
+            return jsonify(
+                {
+                    "success": False,
+                    "message": f"Configuration incomplète. Champs manquants: {', '.join(missing_fields)}",
+                    "missing_fields": missing_fields,
+                }
+            ), 400
+
+        # Démarrer la tâche avec la configuration serveur sécurisée
+        task_id = sync_manager.start_sync(
+            server_config, auto=False, force_full_sync=force_full_sync
+        )
+        mark_configs_used([server_config["otp_config_id"]])
+
+        return jsonify(
+            {
+                "success": True,
+                "task_id": task_id,
+                "message": "Synchronisation démarrée",
+                "demarche_number": server_config["demarche_number"],
+                "doc_id": server_config["grist_doc_id"],
+            }
+        )
+
+    except ConfigNotFoundError:
+        raise
+    except Exception as e:
+        log_error(f"Erreur lors du démarrage de la synchronisation: {e}")
+        return jsonify({"success": False, "message": "Erreur interne du serveur"}), 500

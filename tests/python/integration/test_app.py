@@ -95,7 +95,7 @@ class TestEndpoints:
         sync_data = {"filters": {}}
 
         response = client.post(
-            "/api/start-sync?otp_config_id=123",
+            "/api/sync?otp_config_id=123",
             data=json.dumps(sync_data),
             content_type="application/json",
         )
@@ -694,7 +694,7 @@ class TestEndpoints:
         mock_load.side_effect = ConfigNotFoundError("Configuration non trouvée (id=999)")
 
         response = client.post(
-            "/api/start-sync?otp_config_id=999",
+            "/api/sync?otp_config_id=999",
             data=json.dumps({"filters": {}}),
             content_type="application/json",
         )
@@ -722,7 +722,7 @@ class TestEndpoints:
         sync_data = {"filters": {}}
 
         response = client.post(
-            "/api/start-sync?otp_config_id=123",
+            "/api/sync?otp_config_id=123",
             data=json.dumps(sync_data),
             content_type="application/json",
         )
@@ -748,7 +748,7 @@ class TestEndpoints:
         sync_data = {"filters": {}}
 
         response = client.post(
-            "/api/start-sync?otp_config_id=123",
+            "/api/sync?otp_config_id=123",
             data=json.dumps(sync_data),
             content_type="application/json",
         )
@@ -783,7 +783,7 @@ class TestEndpoints:
         mock_start.return_value = "task_123"
 
         response = client.post(
-            "/api/start-sync?otp_config_id=123",
+            "/api/sync?otp_config_id=123",
             data=json.dumps(sync_data),
             content_type="application/json",
         )
@@ -798,7 +798,7 @@ class TestEndpoints:
         """Valeur mal formée : refusée plutôt que lue comme une synchro
         incrémentale"""
         response = client.post(
-            "/api/start-sync?otp_config_id=123",
+            "/api/sync?otp_config_id=123",
             data=json.dumps({"force_full_sync": "true"}),
             content_type="application/json",
         )
@@ -1239,7 +1239,7 @@ class TestErrorHandling:
         sync_data = {"filters": {}}
 
         response = client.post(
-            "/api/start-sync?otp_config_id=123",
+            "/api/sync?otp_config_id=123",
             data=json.dumps(sync_data),
             content_type="application/json",
         )
@@ -1266,7 +1266,7 @@ class TestErrorHandling:
         sync_data = {"filters": {}}
 
         response = client.post(
-            "/api/start-sync?otp_config_id=123",
+            "/api/sync?otp_config_id=123",
             data=json.dumps(sync_data),
             content_type="application/json",
         )
@@ -1298,7 +1298,7 @@ class TestErrorHandling:
         sync_data = {"filters": {}}
 
         response = client.post(
-            "/api/start-sync?otp_config_id=123",
+            "/api/sync?otp_config_id=123",
             data=json.dumps(sync_data),
             content_type="application/json",
         )
@@ -1841,7 +1841,7 @@ class TestWidgetAuth:
         ("post", "/api/config/schedule"),
         ("delete", "/api/config/schedule"),
         ("get", "/api/config/schedule?otp_config_id=7"),
-        ("post", "/api/start-sync"),
+        ("post", "/api/sync"),
         ("post", "/api/config/test"),
         ("get", "/api/config/groups?otp_config_id=7"),
     ]
@@ -1912,7 +1912,7 @@ class TestWidgetAuth:
             "app.sync_manager.start_sync",
             lambda config, auto=False, force_full_sync=False: "task-1",
         )
-        response = client.post("/api/start-sync?otp_config_id=7")
+        response = client.post("/api/sync?otp_config_id=7")
         assert response.status_code == 200
         assert response.get_json()["success"] is True
 
@@ -2306,7 +2306,7 @@ class TestWidgetAuthConfigIdBypass:
         monkeypatch.setattr("app.sync_manager.start_sync", start_sync)
 
         response = client.post(
-            f"/api/start-sync?otp_config_id={query_id}",
+            f"/api/sync?otp_config_id={query_id}",
             json={"otp_config_id": 42, "force_full_sync": False},
         )
 
@@ -2392,7 +2392,7 @@ class TestWidgetAuthConfigIdBypass:
         self._stub_configs(monkeypatch)
 
         response = client.post(
-            "/api/start-sync?otp_config_id=42", json={"otp_config_id": 42}
+            "/api/sync?otp_config_id=42", json={"otp_config_id": 42}
         )
 
         assert response.status_code == 400
@@ -2404,7 +2404,7 @@ class TestWidgetAuthConfigIdBypass:
         monkeypatch.setattr("app.sync_manager.start_sync", start_sync)
 
         response = client.post(
-            "/api/start-sync?otp_config_id=7", json={"force_full_sync": False}
+            "/api/sync?otp_config_id=7", json={"force_full_sync": False}
         )
 
         assert response.status_code == 200

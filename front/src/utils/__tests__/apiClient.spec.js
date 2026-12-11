@@ -76,7 +76,7 @@ describe('apiFetch', () => {
     })
     global.grist = { ready: vi.fn(), docApi: { getAccessToken } }
 
-    const response = await apiFetch('/api/start-sync', { method: 'POST' })
+    const response = await apiFetch('/api/sync', { method: 'POST' })
 
     expect(response.status).toBe(200)
     expect(global.fetch).toHaveBeenCalledTimes(2)

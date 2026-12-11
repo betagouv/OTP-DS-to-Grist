@@ -136,7 +136,7 @@ describe('InternalApi', () => {
   })
 
   describe('startSync', () => {
-    it('calls POST /api/start-sync with otp_config_id in query and returns json', async () => {
+    it('calls POST /api/sync with otp_config_id in query and returns json', async () => {
       globalThis.fetch.mockResolvedValue({
         ok: true,
         json: () => Promise.resolve({ success: true, task_id: 'abc' })
@@ -144,7 +144,7 @@ describe('InternalApi', () => {
 
       const result = await api.startSync(7)
 
-      expect(globalThis.fetch).toHaveBeenCalledWith('/api/start-sync?otp_config_id=7', {
+      expect(globalThis.fetch).toHaveBeenCalledWith('/api/sync?otp_config_id=7', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({})
@@ -157,7 +157,7 @@ describe('InternalApi', () => {
 
       await api.startSync(7, { forceFullSync: true })
 
-      expect(globalThis.fetch).toHaveBeenCalledWith('/api/start-sync?otp_config_id=7', {
+      expect(globalThis.fetch).toHaveBeenCalledWith('/api/sync?otp_config_id=7', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ force_full_sync: true })
@@ -172,7 +172,7 @@ describe('InternalApi', () => {
   })
 
   describe('startSyncAll', () => {
-    it('calls POST /api/start-sync-all and returns json', async () => {
+    it('calls POST /api/sync-all and returns json', async () => {
       const response = { success: true, syncs: [{ otp_config_id: 1, demarche_number: '111', task_id: 'task_1' }] }
       globalThis.fetch.mockResolvedValue({
         ok: true,
