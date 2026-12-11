@@ -1154,7 +1154,7 @@ describe('Sync action', () => {
     await new Promise(process.nextTick)
     await wrapper.vm.$nextTick()
 
-    expect(globalThis.fetch).toHaveBeenCalledWith('/api/start-sync?otp_config_id=1', {
+    expect(globalThis.fetch).toHaveBeenCalledWith('/api/sync?otp_config_id=1', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({})
@@ -1169,7 +1169,7 @@ describe('Sync action', () => {
     await new Promise(process.nextTick)
     await wrapper.vm.$nextTick()
 
-    expect(globalThis.fetch).toHaveBeenCalledWith('/api/start-sync?otp_config_id=1', {
+    expect(globalThis.fetch).toHaveBeenCalledWith('/api/sync?otp_config_id=1', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ force_full_sync: true })
@@ -1331,7 +1331,7 @@ describe('Sync all button', () => {
     vi.restoreAllMocks()
   })
 
-  it('calls POST /api/start-sync-all and follows the returned series', async () => {
+  it('calls POST /api/sync-all and follows the returned series', async () => {
     const wrapper = await mountWithConfigs([{ otp_config_id: 1 }, { otp_config_id: 2 }])
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,
