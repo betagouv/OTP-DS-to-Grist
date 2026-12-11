@@ -9,8 +9,13 @@ import time
 from flask import Blueprint, g, jsonify
 
 from api.extensions import config_manager, mark_configs_used
+from api.responses import config_not_found_response, missing_config_response
+from database.models import OtpConfiguration
+from database.session import SessionLocal
 from grist.utils import key_access_level
+from security.widget_auth import request_authorized_config
 from utils.constants import GRIST_KEY_ACCESS_CACHE_TTL_SECONDS
+from utils.log import log, log_error
 
 config_routes = Blueprint("config", __name__, url_prefix="/api/config")
 
@@ -58,6 +63,45 @@ def get_config():
         return jsonify({"configs": configs})
     except Exception as e:
         return jsonify({"success": False, "message": str(e)}), 500
+
+
+@config_routes.delete("")
+def delete_config():
+    """Suppression d'une configuration (identifiant en query, jamais dans le corps)."""
+    db = SessionLocal()
+
+    _, requested_config_id = request_authorized_config()
+    if requested_config_id is None:
+        return missing_config_response(None, "otp_config_id is required")
+
+    try:
+        # Trouver la configuration
+        otp_config = (
+            db.query(OtpConfiguration).filter_by(id=requested_config_id).first()
+        )
+
+        if not otp_config:
+            return config_not_found_response(requested_config_id)
+
+        # Supprimer la configuration (les FK sont gérées automatiquement)
+        db.delete(otp_config)
+        db.commit()
+
+        log(f"Configuration supprimée: {requested_config_id}")
+        return jsonify(
+            {"success": True, "message": "Configuration supprimée avec succès"}
+        )
+
+    except Exception as e:
+        db.rollback()
+        log_error(
+            f"Erreur lors de la suppression de la configuration {requested_config_id}: {e}"
+        )
+        return jsonify(
+            {"success": False, "message": "Erreur interne lors de la suppression"}
+        ), 500
+    finally:
+        db.close()
 
 
 # --- Helpers privés ---
