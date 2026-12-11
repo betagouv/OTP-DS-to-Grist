@@ -244,7 +244,7 @@ def handle_http_exception(e: HTTPException):
     return error_response(str(e.description), int(e.code or 500))
 
 
-@app.route("/api/schedule", methods=["POST", "DELETE"])
+@app.route("/api/schedule", methods=["POST"])
 def api_schedule():
     """API pour gérer les plannings de synchronisation"""
     db = SessionLocal()
@@ -285,18 +285,6 @@ def api_schedule():
             db.commit()
 
             return jsonify({"success": True, "message": "Schedule enabled"})
-
-        elif request.method == "DELETE":
-            # Désactiver le planning
-            schedule = (
-                db.query(UserSchedule).filter_by(otp_config_id=otp_config.id).first()
-            )
-
-            if schedule:
-                schedule.enabled = False
-                db.commit()
-
-            return jsonify({"success": True, "message": "Schedule disabled"})
 
     except Exception as e:
         db.rollback()

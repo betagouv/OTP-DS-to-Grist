@@ -263,6 +263,49 @@ def get_schedule():
         db.close()
 
 
+@config_routes.delete("/schedule")
+def delete_schedule():
+    """Désactivation de la synchro automatique d'une configuration."""
+    db = SessionLocal()
+
+    try:
+        # La configuration visée est celle autorisée par le hook
+        # d'authentification ; l'ID n'est jamais relu depuis le corps.
+        server_config, requested_config_id = request_authorized_config()
+        if server_config is None:
+            return missing_config_response(
+                requested_config_id, "otp_config_id is required"
+            )
+
+        # Trouver la configuration
+        otp_config = (
+            db.query(OtpConfiguration).filter_by(id=requested_config_id).first()
+        )
+
+        if not otp_config:
+            return config_not_found_response(requested_config_id)
+
+        # Désactiver le planning
+        schedule = (
+            db.query(UserSchedule).filter_by(otp_config_id=otp_config.id).first()
+        )
+
+        if schedule:
+            schedule.enabled = False
+            db.commit()
+
+        return jsonify({"success": True, "message": "Schedule disabled"})
+
+    except Exception as e:
+        db.rollback()
+        log_error(f"Erreur dans delete_schedule: {e}")
+        return jsonify(
+            {"success": False, "message": "Une erreur interne est survenue."}
+        ), 500
+    finally:
+        db.close()
+
+
 # --- Helpers privés ---
 
 

@@ -1391,7 +1391,7 @@ class TestErrorHandling:
         assert data_resp["success"] is True
         assert "enabled" in data_resp["message"]
 
-    @patch("app.SessionLocal")
+    @patch("api.config.SessionLocal")
     def test_api_schedule_delete(self, mock_session, client):
         """Test désactivation de planning"""
         mock_db = mock_session.return_value
@@ -1407,7 +1407,7 @@ class TestErrorHandling:
         data = {}
 
         response = client.delete(
-            "/api/schedule?otp_config_id=1", data=json.dumps(data), content_type="application/json"
+            "/api/config/schedule?otp_config_id=1", data=json.dumps(data), content_type="application/json"
         )
         assert response.status_code == 200
 
@@ -1839,7 +1839,7 @@ class TestWidgetAuth:
         ("get", "/api/config"),
         ("delete", "/api/config?otp_config_id=7"),
         ("post", "/api/schedule"),
-        ("delete", "/api/schedule"),
+        ("delete", "/api/config/schedule"),
         ("get", "/api/config/schedule?otp_config_id=7"),
         ("post", "/api/start-sync"),
         ("post", "/api/test-connection"),
@@ -2335,7 +2335,7 @@ class TestWidgetAuthConfigIdBypass:
         mock_db.commit.assert_not_called()
 
     @pytest.mark.parametrize("query_id", ["abc", "7"])
-    @patch("app.SessionLocal")
+    @patch("api.config.SessionLocal")
     def test_schedule_delete_divergent_sources_returns_400(
         self, mock_session, client, monkeypatch, query_id
     ):
@@ -2347,7 +2347,7 @@ class TestWidgetAuthConfigIdBypass:
         mock_config.id = 42
 
         response = client.delete(
-            f"/api/schedule?otp_config_id={query_id}", json={"otp_config_id": 42}
+            f"/api/config/schedule?otp_config_id={query_id}", json={"otp_config_id": 42}
         )
 
         assert response.status_code == 400

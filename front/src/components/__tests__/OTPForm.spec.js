@@ -603,7 +603,7 @@ describe('Save with existing config (UPDATE)', () => {
       headers: { 'Content-Type': 'application/json' },
       body: expect.any(String)
     })
-    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/schedule?otp_config_id=1', {
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/config/schedule?otp_config_id=1', {
       method: 'DELETE'
     })
     expect(fetchMock).toHaveBeenNthCalledWith(
