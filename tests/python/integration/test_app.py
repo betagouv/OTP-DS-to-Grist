@@ -1476,8 +1476,8 @@ class TestErrorHandling:
         assert data_resp["success"] is False
         assert "required" in data_resp["message"]
 
-    @patch("app.scheduler")
-    @patch("app.SessionLocal")
+    @patch("api.config.scheduler")
+    @patch("api.config.SessionLocal")
     def test_api_schedule_get_with_next_run(self, mock_session, mock_scheduler, client):
         """Test GET planning avec prochaine exécution prévue"""
         mock_db = mock_session.return_value
@@ -1493,7 +1493,7 @@ class TestErrorHandling:
         mock_job.next_run_time = datetime(2026, 9, 3, 9, 14, tzinfo=timezone.utc)
         mock_scheduler.get_job.return_value = mock_job
 
-        response = client.get("/api/schedule?otp_config_id=1")
+        response = client.get("/api/config/schedule?otp_config_id=1")
         assert response.status_code == 200
 
         data_resp = json.loads(response.data)
@@ -1502,8 +1502,8 @@ class TestErrorHandling:
         assert data_resp["next_run"] == "2026-09-03T09:14:00+00:00"
         mock_scheduler.get_job.assert_called_once_with(DAILY_SYNC_JOB_ID)
 
-    @patch("app.scheduler")
-    @patch("app.SessionLocal")
+    @patch("api.config.scheduler")
+    @patch("api.config.SessionLocal")
     def test_api_schedule_get_disabled_ignores_daily_job(
         self, mock_session, mock_scheduler, client
     ):
@@ -1518,15 +1518,15 @@ class TestErrorHandling:
         mock_job.next_run_time = datetime(2026, 9, 3, 9, 14, tzinfo=timezone.utc)
         mock_scheduler.get_job.return_value = mock_job
 
-        response = client.get("/api/schedule?otp_config_id=1")
+        response = client.get("/api/config/schedule?otp_config_id=1")
         assert response.status_code == 200
 
         data_resp = json.loads(response.data)
         assert data_resp["enabled"] is False
         assert data_resp["next_run"] is None
 
-    @patch("app.scheduler")
-    @patch("app.SessionLocal")
+    @patch("api.config.scheduler")
+    @patch("api.config.SessionLocal")
     def test_api_schedule_get_no_job(self, mock_session, mock_scheduler, client):
         """Test GET planning sans job scheduler (next_run None)"""
         mock_db = mock_session.return_value
@@ -1540,7 +1540,7 @@ class TestErrorHandling:
         mock_schedule.enabled = True
         mock_scheduler.get_job.return_value = None
 
-        response = client.get("/api/schedule?otp_config_id=1")
+        response = client.get("/api/config/schedule?otp_config_id=1")
         assert response.status_code == 200
 
         data_resp = json.loads(response.data)
@@ -1548,8 +1548,8 @@ class TestErrorHandling:
         assert data_resp["enabled"] is True
         assert data_resp["next_run"] is None
 
-    @patch("app.scheduler")
-    @patch("app.SessionLocal")
+    @patch("api.config.scheduler")
+    @patch("api.config.SessionLocal")
     def test_api_schedule_get_disabled(self, mock_session, mock_scheduler, client):
         """Test GET planning sans schedule activé (enabled False, next_run None)"""
         mock_db = mock_session.return_value
@@ -1563,7 +1563,7 @@ class TestErrorHandling:
         mock_schedule.enabled = False
         mock_scheduler.get_job.return_value = None
 
-        response = client.get("/api/schedule?otp_config_id=1")
+        response = client.get("/api/config/schedule?otp_config_id=1")
         assert response.status_code == 200
 
         data_resp = json.loads(response.data)
@@ -1573,10 +1573,10 @@ class TestErrorHandling:
         assert "last_run" not in data_resp
         assert "last_status" not in data_resp
 
-    @patch("app.SessionLocal")
+    @patch("api.config.SessionLocal")
     def test_api_schedule_get_missing_param(self, mock_session, client):
         """Test GET planning sans otp_config_id -> 400"""
-        response = client.get("/api/schedule")
+        response = client.get("/api/config/schedule")
 
         assert response.status_code == 400
 
@@ -1849,7 +1849,7 @@ class TestWidgetAuth:
         ("delete", "/api/config?otp_config_id=7"),
         ("post", "/api/schedule"),
         ("delete", "/api/schedule"),
-        ("get", "/api/schedule?otp_config_id=7"),
+        ("get", "/api/config/schedule?otp_config_id=7"),
         ("post", "/api/start-sync"),
         ("post", "/api/test-connection"),
         ("get", "/api/groups?otp_config_id=7"),
@@ -1934,7 +1934,7 @@ class TestWidgetAuth:
     def test_readonly_token_rejected_on_read_returns_403(self, client, monkeypatch):
         self._stub_owned_config(monkeypatch, WIDGET_TEST_CONFIG)
         client.identity = {"userId": "userA", "docId": "docA", "readOnly": True}
-        response = client.get("/api/schedule?otp_config_id=7")
+        response = client.get("/api/config/schedule?otp_config_id=7")
         assert response.status_code == 403
 
     @staticmethod
@@ -2123,7 +2123,7 @@ class TestWidgetAuth:
 
         monkeypatch.setattr("app.config_manager.load_config_by_id", explode)
 
-        response = client.get("/api/schedule?otp_config_id=7")
+        response = client.get("/api/config/schedule?otp_config_id=7")
 
         assert response.status_code == 500
         assert response.get_json()["message"] == "Configuration indisponible"
@@ -2143,7 +2143,7 @@ class TestWidgetAuth:
 
         assert response.status_code == 404
 
-    @patch("app.SessionLocal")
+    @patch("api.config.SessionLocal")
     def test_zero_config_id_is_treated_as_missing(
         self, mock_session, client, monkeypatch
     ):
@@ -2155,7 +2155,7 @@ class TestWidgetAuth:
         mock_session.return_value.query.return_value.filter_by.return_value.first.\
             return_value = None
 
-        response = client.get("/api/schedule?otp_config_id=0")
+        response = client.get("/api/config/schedule?otp_config_id=0")
 
         assert response.status_code == 404
         assert response.get_json()["message"] == "Configuration non trouvée (id=0)"

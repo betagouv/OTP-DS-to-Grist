@@ -55,7 +55,7 @@ const mockFetchRoutes = ({ schedule = { success: true, enabled: false }, groups 
   const respond = (data) => Promise.resolve({ ok: true, json: () => Promise.resolve(data) })
 
   globalThis.fetch = vi.fn((url) => {
-    if (String(url).includes('/api/schedule')) return respond(schedule)
+    if (String(url).includes('/schedule')) return respond(schedule)
     if (String(url).includes('/api/groups')) return respond(groups)
 
     return respond({ success: true })
@@ -1015,10 +1015,10 @@ describe('Auto-sync toggle', () => {
     await flushPromises()
 
     const scheduleCall = globalThis.fetch.mock.calls.find(
-      ([url]) => String(url).includes('/api/schedule')
+      ([url]) => String(url).includes('/api/config/schedule')
     )
     expect(scheduleCall).toBeTruthy()
-    expect(scheduleCall[0]).toBe('/api/schedule?otp_config_id=42')
+    expect(scheduleCall[0]).toBe('/api/config/schedule?otp_config_id=42')
 
     const checkbox = autoSyncInput(wrapper)
     expect(checkbox.element.checked).toBe(true)
@@ -1038,7 +1038,7 @@ describe('Auto-sync toggle', () => {
     await toggleAutoSync(wrapper, true)
 
     const scheduleCalls = globalThis.fetch.mock.calls.filter(
-      ([url]) => String(url).includes('/api/schedule')
+      ([url]) => String(url).includes('/api/config/schedule')
     )
     expect(scheduleCalls).toHaveLength(1) // uniquement le GET de chargement
     expect(scheduleCalls[0][1]).toBeUndefined()
@@ -1061,7 +1061,7 @@ describe('Auto-sync toggle', () => {
     await toggleAutoSync(wrapper, false)
 
     const scheduleCalls = globalThis.fetch.mock.calls.filter(
-      ([url]) => String(url).includes('/api/schedule')
+      ([url]) => String(url).includes('/api/config/schedule')
     )
     expect(scheduleCalls).toHaveLength(1)
     expect(wrapper.vm.getData().auto_sync_enabled).toBe(false)
@@ -1317,7 +1317,7 @@ describe('Schedule refresh on reload', () => {
     expect(wrapper.vm.isDirty).toBe(true)
 
     const scheduleCalls = () => globalThis.fetch.mock.calls.filter(
-      ([url]) => String(url).includes('/api/schedule')
+      ([url]) => String(url).includes('/api/config/schedule')
     )
     const callsBefore = scheduleCalls().length
 
