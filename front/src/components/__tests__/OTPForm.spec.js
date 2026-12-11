@@ -328,9 +328,9 @@ describe('Auto-save scenario: DN filled before Grist', () => {
       const respond = (data) => Promise.resolve({ ok: true, json: () => Promise.resolve(data) })
       const method = options?.method || 'GET'
 
-      if (String(url).includes('/api/test-connection')) return respond({ success: true, title: 'Démarche test' })
-      if (String(url).includes('/api/groups')) return respond([])
-      if (String(url).includes('/api/schedule')) return respond({ success: true, enabled: false })
+      if (String(url).includes('/api/config/test')) return respond({ success: true, title: 'Démarche test' })
+      if (String(url).includes('/api/config/groups')) return respond([])
+      if (String(url).includes('/schedule')) return respond({ success: true, enabled: false })
       if (String(url).startsWith('/api/config') && method === 'POST') return respond({ success: true, otp_config_id: 1 })
       if (String(url).startsWith('/api/config')) {
         configLoads += 1
@@ -498,6 +498,7 @@ describe('Config loading on mount', () => {
     await wrapper.vm.$nextTick()
 
     expect(wrapper.emitted('config-loaded')).toHaveLength(1)
+    expect(wrapper.emitted('config-loaded')[0]).toEqual([configs])
   })
 })
 
@@ -602,7 +603,7 @@ describe('Save with existing config (UPDATE)', () => {
       headers: { 'Content-Type': 'application/json' },
       body: expect.any(String)
     })
-    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/schedule?otp_config_id=1', {
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/config/schedule?otp_config_id=1', {
       method: 'DELETE'
     })
     expect(fetchMock).toHaveBeenNthCalledWith(
@@ -613,7 +614,7 @@ describe('Save with existing config (UPDATE)', () => {
       .toEqual({ otp_config_id: 1 })
   })
 
-  it('enables schedule (POST /api/schedule) after save when auto_sync_enabled is true', async () => {
+  it('enables schedule (POST /api/config/schedule) after save when auto_sync_enabled is true', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ success: true }) })
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ success: true }) })
@@ -633,7 +634,7 @@ describe('Save with existing config (UPDATE)', () => {
     await new Promise(process.nextTick)
     await wrapper.vm.$nextTick()
 
-    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/schedule?otp_config_id=1', {
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/config/schedule?otp_config_id=1', {
       method: 'POST'
     })
     expect(wrapper.vm.actionErrors[0]).toBeNull()
@@ -1137,7 +1138,7 @@ describe('Sync action', () => {
     await new Promise(process.nextTick)
     await wrapper.vm.$nextTick()
 
-    expect(globalThis.fetch).toHaveBeenCalledWith('/api/start-sync?otp_config_id=1', {
+    expect(globalThis.fetch).toHaveBeenCalledWith('/api/sync?otp_config_id=1', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({})
@@ -1152,7 +1153,7 @@ describe('Sync action', () => {
     await new Promise(process.nextTick)
     await wrapper.vm.$nextTick()
 
-    expect(globalThis.fetch).toHaveBeenCalledWith('/api/start-sync?otp_config_id=1', {
+    expect(globalThis.fetch).toHaveBeenCalledWith('/api/sync?otp_config_id=1', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ force_full_sync: true })
@@ -1314,7 +1315,7 @@ describe('Sync all button', () => {
     vi.restoreAllMocks()
   })
 
-  it('calls POST /api/start-sync-all and follows the returned series', async () => {
+  it('calls POST /api/sync-all and follows the returned series', async () => {
     const wrapper = await mountWithConfigs([{ otp_config_id: 1 }, { otp_config_id: 2 }])
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,
@@ -1331,7 +1332,7 @@ describe('Sync all button', () => {
     await new Promise(process.nextTick)
     await wrapper.vm.$nextTick()
 
-    expect(globalThis.fetch).toHaveBeenCalledWith('/api/start-sync-all', { method: 'POST' })
+    expect(globalThis.fetch).toHaveBeenCalledWith('/api/sync/all', { method: 'POST' })
     const { currentTaskId, demarcheNumber, totalDemarches } = useSyncTask()
     expect(currentTaskId.value).toBe('task_1')
     expect(demarcheNumber.value).toBe('222')

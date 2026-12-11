@@ -53,13 +53,14 @@ describe('App', () => {
     vi.restoreAllMocks()
   })
 
-  it('fetches the latest sync of each démarche when OTPForm emits config-loaded', async () => {
+  it('fetches the history of the loaded configs when OTPForm emits config-loaded', async () => {
     const wrapper = await createWrapper()
+    const configs = [{ otp_config_id: 1 }]
 
-    wrapper.findComponent(OTPFormStub).vm.$emit('config-loaded')
+    wrapper.findComponent(OTPFormStub).vm.$emit('config-loaded', configs)
     await wrapper.vm.$nextTick()
 
-    expect(mockFetchHistory).toHaveBeenCalledTimes(1)
+    expect(mockFetchHistory).toHaveBeenCalledWith(configs)
   })
 
   it('passes the démarche titles received from OTPForm to the sync table', async () => {

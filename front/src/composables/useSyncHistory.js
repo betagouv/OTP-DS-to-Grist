@@ -1,9 +1,14 @@
 import { api } from '../utils/InternalApi'
 
 export const useSyncHistory = () => {
-  // Dernière synchro de chaque démarche, lue en base, en lignes du tableau
-  const fetchHistory = async () => {
-    const data = await api.getLatestSyncsByDemarche()
+  // Dernière synchro de chaque démarche, lue en base, en lignes du tableau.
+  // Avec au moins une config sauvegardée : les démarches de l'utilisateur ;
+  // sans aucune : l'historique de tout le document.
+  const fetchHistory = async (configs = []) => {
+    const hasSavedConfig = configs.some(config => config?.otp_config_id)
+    const data = hasSavedConfig
+      ? await api.getLatestSyncsByDemarche()
+      : await api.getLatestSyncsByDocument()
 
     return data.syncs.map(toRow)
   }
@@ -17,7 +22,8 @@ const toRow = (sync) => {
   const isUpToDate = isSuccess && !sync.success_count && !sync.error_count
 
   return {
-    key: `history_${sync.otp_config_id}`,
+    // La route by-document ne renvoie pas d'otp_config_id : la démarche tient lieu de clé
+    key: `history_${sync.otp_config_id ?? sync.demarche_number}`,
     demarcheNumber: sync.demarche_number,
     status: isSuccess ? 'completed' : 'error',
     message: sync.message ?? '',

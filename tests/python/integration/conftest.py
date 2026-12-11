@@ -6,7 +6,8 @@ from unittest.mock import MagicMock
 import pytest
 from flask.testing import FlaskClient
 
-from app import _grist_key_access_cache, app
+from api.config import _grist_key_access_cache
+from app import app
 from configuration.config_manager import ConfigManager
 from grist.service_account import ResolvedGristKey
 
@@ -84,7 +85,7 @@ def client(monkeypatch):
         """Par défaut, la clé fournie est utilisée telle quelle."""
         return ResolvedGristKey(api_key, "user@example.com", False)
 
-    monkeypatch.setattr("app.resolve_grist_api_key", fake_resolve_grist_api_key)
+    monkeypatch.setattr("api.config.resolve_grist_api_key", fake_resolve_grist_api_key)
     # migrate_stored_grist_keys (GET /api/config) passe par sa propre référence
     # dans configuration.config_manager : sans ce stub, chaque lecture fait un
     # vrai appel HTTP vers Grist (~6 s de backoff par test).

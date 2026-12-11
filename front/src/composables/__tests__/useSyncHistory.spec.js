@@ -34,7 +34,7 @@ describe('useSyncHistory', () => {
   it('returns each latest sync as a table row', async () => {
     mockSyncs([sync()])
 
-    const rows = await useSyncHistory().fetchHistory()
+    const rows = await useSyncHistory().fetchHistory([{ otp_config_id: 1 }])
 
     expect(rows).toEqual([{
       key: 'history_1',
@@ -51,7 +51,7 @@ describe('useSyncHistory', () => {
   it('maps a failed sync to the error status', async () => {
     mockSyncs([sync({ status: 'error', message: 'Token DN périmé', success_count: 0 })])
 
-    const [row] = await useSyncHistory().fetchHistory()
+    const [row] = await useSyncHistory().fetchHistory([{ otp_config_id: 1 }])
 
     expect(row.status).toBe('error')
     expect(row.message).toBe('Token DN périmé')
@@ -61,7 +61,7 @@ describe('useSyncHistory', () => {
   it('deduces an up to date Grist from a success without dossier', async () => {
     mockSyncs([sync({ success_count: 0, error_count: 0 })])
 
-    const [row] = await useSyncHistory().fetchHistory()
+    const [row] = await useSyncHistory().fetchHistory([{ otp_config_id: 1 }])
 
     expect(row.syncReason).toBe('already_up_to_date')
   })
@@ -69,6 +69,23 @@ describe('useSyncHistory', () => {
   it('returns no row when no démarche was synced', async () => {
     mockSyncs([])
 
-    expect(await useSyncHistory().fetchHistory()).toEqual([])
+    expect(await useSyncHistory().fetchHistory([{ otp_config_id: 1 }])).toEqual([])
+  })
+
+  it('reads the history by démarche when a config is saved', async () => {
+    mockSyncs([sync()])
+
+    await useSyncHistory().fetchHistory([{ otp_config_id: 1 }])
+
+    expect(globalThis.fetch).toHaveBeenCalledWith('/api/sync/latest/by-demarche')
+  })
+
+  it('falls back to the document history when no config is saved', async () => {
+    mockSyncs([sync({ otp_config_id: undefined })])
+
+    const rows = await useSyncHistory().fetchHistory([null])
+
+    expect(globalThis.fetch).toHaveBeenCalledWith('/api/sync/latest/by-document')
+    expect(rows[0].key).toBe('history_111')
   })
 })

@@ -22,9 +22,9 @@ const demarcheTitles = ref({})
 
 const { fetchHistory } = useSyncHistory()
 
-const handleConfigLoaded = () => {
+const handleConfigLoaded = (configs) => {
   // Sans historique lisible, le tableau ne s'affiche simplement pas
-  fetchHistory()
+  fetchHistory(configs)
     .then(rows => { syncHistory.value = rows })
     .catch(() => {})
 }

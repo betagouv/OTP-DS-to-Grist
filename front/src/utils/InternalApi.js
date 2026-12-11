@@ -2,12 +2,13 @@ import { apiFetch } from './apiClient'
 
 const ROUTES = {
   CONFIG: '/api/config',
-  GROUPS: '/api/groups',
-  SCHEDULE: '/api/schedule',
-  START_SYNC: '/api/start-sync',
-  START_SYNC_ALL: '/api/start-sync-all',
-  SYNC_LOG_LATEST_BY_DEMARCHE: '/api/sync-log/latest-by-demarche',
-  TEST_CONNECTION: '/api/test-connection'
+  GROUPS: '/api/config/groups',
+  SCHEDULE: '/api/config/schedule',
+  START_SYNC: '/api/sync',
+  START_SYNC_ALL: '/api/sync/all',
+  SYNC_LOG_LATEST_BY_DEMARCHE: '/api/sync/latest/by-demarche',
+  SYNC_LATEST_BY_DOCUMENT: '/api/sync/latest/by-document',
+  TEST_CONNECTION: '/api/config/test'
 }
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' }
@@ -90,6 +91,10 @@ class InternalApi {
 
   getLatestSyncsByDemarche() {
     return request(ROUTES.SYNC_LOG_LATEST_BY_DEMARCHE)
+  }
+
+  getLatestSyncsByDocument() {
+    return request(ROUTES.SYNC_LATEST_BY_DOCUMENT)
   }
 
   async getGroups(otpConfigId) {

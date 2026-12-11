@@ -56,7 +56,7 @@ class TestOtpConfiguration:
         assert config.filter_statuses is None
         assert config.filter_groups is None
 
-    @patch("app.SessionLocal")
+    @patch("database.session.SessionLocal")
     def test_otp_configuration_database_interaction(self, mock_session_local):
         """Test d'interaction mockée avec la base de données"""
         mock_session = MagicMock()
@@ -206,7 +206,7 @@ class TestIpBlocklist:
 class TestModelsIntegration:
     """Tests d'intégration entre les modèles"""
 
-    @patch("app.SessionLocal")
+    @patch("database.session.SessionLocal")
     def test_models_relationship(self, mock_session_local):
         """Test des relations entre modèles (mocké)"""
         mock_session = MagicMock()
