@@ -498,6 +498,7 @@ describe('Config loading on mount', () => {
     await wrapper.vm.$nextTick()
 
     expect(wrapper.emitted('config-loaded')).toHaveLength(1)
+    expect(wrapper.emitted('config-loaded')[0]).toEqual([configs])
   })
 })
 

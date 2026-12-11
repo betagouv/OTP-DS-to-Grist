@@ -7,6 +7,7 @@ const ROUTES = {
   START_SYNC: '/api/start-sync',
   START_SYNC_ALL: '/api/start-sync-all',
   SYNC_LOG_LATEST_BY_DEMARCHE: '/api/sync-log/latest-by-demarche',
+  SYNC_LATEST_BY_DOCUMENT: '/api/sync/latest/by-document',
   TEST_CONNECTION: '/api/test-connection'
 }
 
@@ -90,6 +91,10 @@ class InternalApi {
 
   getLatestSyncsByDemarche() {
     return request(ROUTES.SYNC_LOG_LATEST_BY_DEMARCHE)
+  }
+
+  getLatestSyncsByDocument() {
+    return request(ROUTES.SYNC_LATEST_BY_DOCUMENT)
   }
 
   async getGroups(otpConfigId) {
