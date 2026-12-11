@@ -630,7 +630,7 @@ describe('Save with existing config (UPDATE)', () => {
       .toEqual({ otp_config_id: 1 })
   })
 
-  it('enables schedule (POST /api/schedule) after save when auto_sync_enabled is true', async () => {
+  it('enables schedule (POST /api/config/schedule) after save when auto_sync_enabled is true', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ success: true }) })
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ success: true }) })
@@ -650,7 +650,7 @@ describe('Save with existing config (UPDATE)', () => {
     await new Promise(process.nextTick)
     await wrapper.vm.$nextTick()
 
-    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/schedule?otp_config_id=1', {
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/config/schedule?otp_config_id=1', {
       method: 'POST'
     })
     expect(wrapper.vm.actionErrors[0]).toBeNull()
