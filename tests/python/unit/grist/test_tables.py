@@ -2,6 +2,9 @@ from unittest.mock import MagicMock, patch
 
 from dn.extract import PJ_OCR_VALUE_KEYS
 from grist.tables import (
+    DELETED_COLUMN_ID,
+    DELETION_DATE_COLUMN_ID,
+    DELETION_REASON_COLUMN_ID,
     PJ_OCR_GRIST_TYPES,
     create_columns_from_schema,
     ensure_sync_table_structure,
@@ -132,6 +135,39 @@ def _make_pj_schema(label, descriptor_id="desc_pj", pj_ocr_columns=None):
 def _champ_column_ids(schema):
     column_types, _ = create_columns_from_schema(schema)
     return {col["id"] for col in column_types["champs"]}
+
+
+class TestCreateColumnsFromSchemaDossier:
+    """Colonnes fixes de la table dossiers"""
+
+    def test_colonnes_de_suppression_avec_libelle_et_type(self):
+        """Les colonnes de suppression portent leur libellé et leur type dans
+        `fields`, seuls lus par Grist, et le type au premier niveau, lu à
+        l'écriture des dossiers."""
+        column_types, _ = create_columns_from_schema(_make_pj_schema("Pièce"))
+        by_id = {col["id"]: col for col in column_types["dossier"]}
+
+        assert {
+            column_id: (by_id[column_id]["type"], by_id[column_id]["fields"])
+            for column_id in (
+                DELETED_COLUMN_ID,
+                DELETION_DATE_COLUMN_ID,
+                DELETION_REASON_COLUMN_ID,
+            )
+        } == {
+            DELETED_COLUMN_ID: (
+                "Bool",
+                {"type": "Bool", "label": "Dossiers supprimés DN"},
+            ),
+            DELETION_DATE_COLUMN_ID: (
+                "DateTime",
+                {"type": "DateTime", "label": "Date de suppression"},
+            ),
+            DELETION_REASON_COLUMN_ID: (
+                "Text",
+                {"type": "Text", "label": "Raison de suppression"},
+            ),
+        }
 
 
 class TestCreateColumnsFromSchemaRib:

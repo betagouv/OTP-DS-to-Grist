@@ -33,6 +33,12 @@ PJ_OCR_RIB_FALLBACK = [
     ("Nom de la Banque", "TextColumn"),
 ]
 
+# Colonnes de la table dossiers remplies par la tâche des dossiers supprimés
+# (`sync.tasks.deleted_dossiers`), jamais par l'écriture des dossiers.
+DELETED_COLUMN_ID = "dossiers_supprimes_DN"
+DELETION_DATE_COLUMN_ID = "date_suppression"
+DELETION_REASON_COLUMN_ID = "raison_suppression"
+
 # Colonnes posées à la création des tables champs et annotations : les
 # colonnes du schéma, sans type obligatoire, sont ajoutées ensuite.
 CHAMPS_CREATION_COLUMNS = [
@@ -255,11 +261,17 @@ def create_columns_from_schema(demarche_schema, demarche_number=None):
         {"id": "dossier_id", "type": "Text"},
         {"id": "dossier_number", "type": "Int"},
         {"id": "state", "type": "Text"},
+        # Dates du cycle de vie, dans l'ordre des statuts
         {"id": "date_depot", "type": "DateTime"},
-        {"id": "date_derniere_modification", "type": "DateTime"},
-        {"id": "date_expiration", "type": "DateTime"},
+        {"id": "date_passage_en_construction", "type": "DateTime"},
+        {"id": "date_passage_en_instruction", "type": "DateTime"},
         {"id": "date_traitement", "type": "DateTime"},
-        {"id": "date_suppression", "type": "DateTime"},
+        {"id": "date_expiration", "type": "DateTime"},
+        {"id": "date_suppression_par_usager", "type": "DateTime"},
+        _labeled_column(DELETED_COLUMN_ID, "Bool", "Dossiers supprimés DN"),
+        _labeled_column(DELETION_DATE_COLUMN_ID, "DateTime", "Date de suppression"),
+        _labeled_column(DELETION_REASON_COLUMN_ID, "Text", "Raison de suppression"),
+        {"id": "date_derniere_modification", "type": "DateTime"},
         {"id": "date_derniere_correction_en_attente", "type": "DateTime"},
         {"id": "date_derniere_modification_champs", "type": "DateTime"},
         {"id": "date_derniere_modification_annotations", "type": "DateTime"},
@@ -905,3 +917,15 @@ def _add_missing_columns(
         log("Colonnes ajoutées avec succès")
     else:
         log_error(f"Erreur lors de l'ajout des colonnes: {add_response.status_code}")
+
+
+def _labeled_column(column_id: str, column_type: str, label: str) -> dict[str, Any]:
+    """
+    Colonne fixe avec un libellé. Grist lit le type et le libellé dans
+    `fields` ; le `type` de premier niveau sert à l'écriture des dossiers.
+    """
+    return {
+        "id": column_id,
+        "type": column_type,
+        "fields": {"type": column_type, "label": label},
+    }
