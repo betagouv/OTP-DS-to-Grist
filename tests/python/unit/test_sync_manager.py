@@ -1509,9 +1509,10 @@ class TestSyncManager:
     @patch("sync.sync_manager.SessionLocal")
     @patch("subprocess.Popen")
     def test_run_synchronization_task_refuses_key_without_access(
-        self, mock_subprocess, mock_session_local
+        self, mock_subprocess, mock_session_local, capsys
     ):
-        """Une clé sans accès au document bloque la synchro, avec le détail HTTP"""
+        """Une clé sans accès au document bloque la synchro, message clair ;
+        le détail brut (HTTP, corps Grist) part dans les logs serveur uniquement"""
         self.grist_access_mock.side_effect = GristKeyNoAccessError(
             404, '{"error":"document not found"}'
         )
@@ -1537,10 +1538,15 @@ class TestSyncManager:
 
         assert result["success"] is False
         assert result["error_code"] == 2
-        assert "pas accès au document Grist" in result["message"]
-        assert "HTTP 404" in result["message"]
-        assert "document not found" in result["message"]
+        assert result["message"] == (
+            "La clé API Grist enregistrée n'a pas accès au document Grist."
+        )
         mock_subprocess.assert_not_called()
+
+        # Le détail brut reste dans les logs serveur, pas dans le message utilisateur
+        server_log = capsys.readouterr().out
+        assert "HTTP 404" in server_log
+        assert "document not found" in server_log
 
     @patch("sync.sync_manager.SessionLocal")
     @patch("subprocess.Popen")
@@ -2350,8 +2356,10 @@ class TestSyncErrors:
         result, messages = self._run(capsys, "")
 
         assert result["success"] is False
-        assert len(messages) == 2
-        assert messages[1].endswith(result["message"])
+        # messages[0] : log serveur avec le détail brut ; messages[2] : refus horodaté
+        assert len(messages) == 3
+        assert messages[0].startswith("Accès Grist insuffisant :")
+        assert messages[2].endswith(result["message"])
 
     def test_longueur_des_erreurs_bornee(self, capsys):
         """Un message d'erreur trop long est tronqué"""

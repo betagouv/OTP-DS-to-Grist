@@ -75,7 +75,7 @@ from sync.sync_manager import (
     missing_sync_fields,
 )
 from utils.formatter import to_local_iso
-from utils.log import log, log_error
+from utils.log import full_message_of, log, log_error
 from utils.constants import (
     CHANGELOG_PATH,
     GITHUB_CHANGELOG_BASE_URL,
@@ -566,7 +566,8 @@ def api_test_connection():
         except DemarcheAccessError as error:
             if isinstance(error, DnUnavailableError):
                 log_error(
-                    f"Test de l'API Démarche Numérique impossible : {error.__cause__ or error}"
+                    "Test de l'API Démarche Numérique impossible : "
+                    f"{full_message_of(error.__cause__ or error)}"
                 )
             success, message, title = False, str(error), None
         else:
