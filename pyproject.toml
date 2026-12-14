@@ -42,7 +42,10 @@ pip-audit = "^2.10.1"
 
 [tool.poe.tasks.dev]
 help = "Applique les migrations en attente puis lance le serveur de développement"
-sequence = ["migrate", { shell = "python dev.py" }]
+# Commande de production (Procfile) + --reload : le reloader tourne dans le
+# worker, qui importe l'app après le patch gevent et surveille tous les .py
+# chargés. L'arbiter n'importe jamais l'app : aucun cron en double.
+sequence = ["migrate", { cmd = "gunicorn --worker-class gevent -w 1 --bind 0.0.0.0:5000 --reload app:app" }]
 
 [tool.poe.tasks.migrate]
 help = "Applique les migrations de schéma en attente (Alembic) sur DATABASE_URL"

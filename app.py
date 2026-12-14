@@ -236,7 +236,9 @@ def inject_help_links():
 
 
 def vite_asset(entry: str = "src/main.js") -> dict[str, str | None]:
-    if app.debug:
+    # Le mode debug se lit dans l'environnement, pas dans `app.debug` : sous
+    # gunicorn (`app:app`), aucun `socketio.run` ne pose `app.debug`.
+    if os.getenv("FLASK_DEBUG", "False").lower() == "true":
         return {"js": f"{VITE_DEV_ORIGIN}/{entry}", "css": None}
 
     manifest_path = Path("static/dist/.vite/manifest.json")
@@ -245,8 +247,14 @@ def vite_asset(entry: str = "src/main.js") -> dict[str, str | None]:
     css_list = entry_data.get("css", [])
 
     return {
-        "js": url_for("static", filename=f"dist/{entry_data['file']}"),
-        "css": url_for("static", filename=f"dist/{css_list[0]}") if css_list else None,
+        "js": url_for(
+            "static",
+            filename=f"dist/{entry_data['file']}"
+        ),
+        "css": url_for(
+            "static",
+            filename=f"dist/{css_list[0]}"
+        ) if css_list else None,
     }
 
 
@@ -284,10 +292,10 @@ def _shutdown_background_tasks() -> None:
     sync_manager.shutdown_series()
 
 
-# Démarrage du scheduler au niveau module : c'est le seul endroit commun aux
-# deux points d'entrée, gunicorn (`app:app`) et `dev.py` (`poe dev`). Seul le
-# processus qui sert l'appli importe ce module : le processus parent du
-# reloader de `dev.py` ne l'importe jamais, aucun cron ne part donc deux fois.
+# Démarrage du scheduler au niveau module : c'est le seul endroit commun à
+# tous les modes de service (gunicorn importe `app:app`). Seul le processus
+# qui sert l'appli importe ce module : l'arbiter gunicorn ne l'importe jamais,
+# aucun cron ne part donc deux fois.
 if not scheduler.running:
     scheduler.start()
     register_daily_sync_job(sync_manager)
