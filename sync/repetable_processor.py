@@ -480,7 +480,7 @@ def get_existing_repetable_rows(client: GristClient, table_id: str) -> dict[str,
     toutes les lignes du bloc et désactiverait la purge sans le dire.
     """
     if not client.doc_id:
-        raise GristDocumentIdMissingError("Document ID is required")
+        raise GristDocumentIdMissingError()
 
     log_verbose(f"Récupération de tous les enregistrements de la table {table_id}")
     response = client.get_records(table_id)

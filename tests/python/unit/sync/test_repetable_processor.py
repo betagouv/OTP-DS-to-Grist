@@ -108,10 +108,10 @@ class TestGetExistingRepetableRows:
         return response
 
     def test_raises_without_doc_id(self):
-        """sans doc_id -> ValueError, pas d'appel HTTP"""
+        """sans doc_id -> ValueError avec le message clair par défaut, pas d'appel HTTP"""
         self.client.doc_id = None
         self.client.get_records.return_value = self._mock_response(200)
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Identifiant du document Grist manquant"):
             get_existing_repetable_rows(self.client, "blocs")
         self.client.get_records.assert_not_called()
 
