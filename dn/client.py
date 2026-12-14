@@ -15,7 +15,7 @@ from dn.exceptions import (
 )
 from dn.extract import get_clean_schema, get_no_data_descriptor_ids
 from utils.constants import DEMARCHES_API_URL
-from utils.log import log, log_error
+from utils.log import full_message_of, log, log_error
 from utils.rate_limited_session import RateLimitedSession, build_rate_limited_session
 from utils.timing import timed
 
@@ -827,7 +827,7 @@ def get_groups(
         return [(groupe.get("number"), groupe.get("label")) for groupe in groupes]
 
     except Exception as e:
-        log_error(f"Erreur lors de la récupération des groupes instructeurs: {e}")
+        log_error(f"Erreur lors de la récupération des groupes instructeurs: {full_message_of(e)}")
         return []
 
 
@@ -842,9 +842,11 @@ def require_demarche_access(
     la réponse.
     """
     if not demarche_number:
-        raise DemarcheNoAccessError("demarche_number manquant")
+        raise DemarcheNoAccessError("Numéro de démarche manquant")
+
     if not api_token:
         raise DemarcheNoAccessError("Token API non fourni")
+
     try:
         number = int(demarche_number)
     except (TypeError, ValueError):
@@ -872,22 +874,25 @@ def require_demarche_access(
             )
     except requests.Timeout as error:
         raise DnUnavailableError(
-            "Timeout: L'API met trop de temps à répondre"
+            "Démarches numériques indisponible : délai dépassé", detail=str(error)
         ) from error
     except requests.HTTPError as error:
         raise _http_access_error(error) from error
     except DnGraphQLError as error:
         raise DemarcheNoAccessError(
-            f"Erreur API: {'; '.join(error.messages)}"
+            "Le jeton API ne permet pas d'accéder à cette démarche "
+            "(jeton invalide ou expiré, ou démarche introuvable)",
+            detail=f"Erreur API: {'; '.join(error.messages)}",
         ) from error
     except requests.RequestException as error:
         raise DnUnavailableError(
-            "Erreur de connexion à l'API Démarches Simplifiées"
+            "Démarches numériques indisponible : connexion impossible",
+            detail=str(error),
         ) from error
 
     data = result.get("data") if isinstance(result, dict) else None
     if not isinstance(data, dict) or "demarche" not in data:
-        raise DnUnavailableError("Réponse API inattendue.")
+        raise DnUnavailableError("Démarches numériques a renvoyé une réponse inattendue")
     if not data["demarche"]:
         raise DemarcheNoAccessError(f"Démarche {demarche_number} non trouvée.")
 
@@ -1009,7 +1014,7 @@ def get_pj_ocr_columns(demarche_number: int) -> dict[str, list[tuple[str, str]]]
     except Exception as e:
         log_error(
             "Erreur lors de la récupération des sous-colonnes OCR des pièces "
-            f"justificatives: {e}"
+            f"justificatives: {full_message_of(e)}"
         )
         return {}
 
@@ -1163,7 +1168,7 @@ def get_demandeur_type(demarche_number: int) -> str | None:
         )
         return None
     except Exception as e:
-        log(f"❌ Erreur lors de la détection du type: {e}")
+        log(f"❌ Erreur lors de la détection du type: {full_message_of(e)}")
         return "PersonneMorale"
 
     dossiers = (
@@ -1310,20 +1315,37 @@ def _pagination_scope(groupe_number: int | None, state: str | None) -> str:
 
 
 def _http_access_error(error: requests.HTTPError) -> DemarcheAccessError:
-    """Refus pour une 4xx ; indisponibilité pour une 5xx ou une limitation de débit (429)."""
+    """Refus pour une 4xx ; indisponibilité pour une 5xx ou une limitation de débit (429).
+
+    Le message est clair et en français (affiché à l'utilisateur) ; le détail
+    brut de la réponse HTTP/GraphQL va dans `detail` (logs serveur).
+    """
     response = error.response
     status_code = response.status_code if response is not None else None
     messages = _graphql_error_messages(response)
+    http_label = f"HTTP {status_code}" if status_code is not None else "sans réponse HTTP"
+    raw = "; ".join(messages)
+
+    if not raw and response is not None:
+        raw = (response.text or "")[:200]
+
+    detail = f"{http_label} - {raw}" if raw else http_label
 
     if any("expired" in message.lower() for message in messages):
-        return DemarcheNoAccessError("Token expiré")
+        return DemarcheNoAccessError(
+            "Le jeton API Démarches numériques est expiré", detail=detail
+        )
 
-    detail = f" - {'; '.join(messages)}" if messages else ""
-    message = f"Erreur de connexion à l'API: {status_code}{detail}"
     if status_code is None or status_code >= 500 or status_code == 429:
-        return DnUnavailableError(message)
+        return DnUnavailableError(
+            f"Démarches numériques indisponible ({http_label})", detail=detail
+        )
 
-    return DemarcheNoAccessError(message)
+    return DemarcheNoAccessError(
+        "Le jeton API ne permet pas d'accéder à cette démarche "
+        "(jeton invalide ou expiré, ou démarche introuvable)",
+        detail=detail,
+    )
 
 
 def _graphql_error_messages(response: requests.Response | None) -> list[str]:

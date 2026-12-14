@@ -81,59 +81,75 @@ class TestRequireDemarcheAccess:
         assert post.call_args.kwargs["headers"]["Authorization"] == "Bearer token"
 
     @pytest.mark.parametrize(
-        "response,message",
+        "response,message,detail",
         [
             (
                 _http_response(200, {"data": {"demarche": None}}),
                 "Démarche 123 non trouvée.",
+                None,
             ),
             (
                 _http_response(200, {"errors": [{"message": "Unauthorized"}]}),
+                "Le jeton API ne permet pas d'accéder à cette démarche "
+                "(jeton invalide ou expiré, ou démarche introuvable)",
                 "Erreur API: Unauthorized",
             ),
             (
                 _http_response(401, {"errors": [{"message": "Token expired"}]}),
-                "Token expiré",
+                "Le jeton API Démarches numériques est expiré",
+                "HTTP 401 - Token expired",
             ),
             (
                 _http_response(403, {"errors": [{"message": "Forbidden"}]}),
-                "Erreur de connexion à l'API: 403 - Forbidden",
+                "Le jeton API ne permet pas d'accéder à cette démarche "
+                "(jeton invalide ou expiré, ou démarche introuvable)",
+                "HTTP 403 - Forbidden",
             ),
-            (_http_response(404, "<html>"), "Erreur de connexion à l'API: 404"),
+            (
+                _http_response(404, "<html>"),
+                "Le jeton API ne permet pas d'accéder à cette démarche "
+                "(jeton invalide ou expiré, ou démarche introuvable)",
+                "HTTP 404 - <html>",
+            ),
         ],
     )
-    def test_refusals_are_no_access(self, response, message):
-        with pytest.raises(DemarcheNoAccessError, match=f"^{message}$"):
+    def test_refusals_are_no_access(self, response, message, detail):
+        with pytest.raises(DemarcheNoAccessError) as error:
             self._access(response)
+
+        assert str(error.value) == message
+        assert error.value.detail == detail
 
     @pytest.mark.parametrize(
         "post_result,message",
         [
             (
                 requests.Timeout(),
-                "Timeout: L'API met trop de temps à répondre",
+                "Démarches numériques indisponible : délai dépassé",
             ),
             (
                 requests.ConnectionError(),
-                "Erreur de connexion à l'API Démarches Simplifiées",
+                "Démarches numériques indisponible : connexion impossible",
             ),
-            (_http_response(503, "<html>"), "Erreur de connexion à l'API: 503"),
-            (_http_response(429, "<html>"), "Erreur de connexion à l'API: 429"),
+            (_http_response(503, "<html>"), "Démarches numériques indisponible (HTTP 503)"),
+            (_http_response(429, "<html>"), "Démarches numériques indisponible (HTTP 429)"),
             (
                 _http_response(200, "<html>"),
-                "Erreur de connexion à l'API Démarches Simplifiées",
+                "Démarches numériques indisponible : connexion impossible",
             ),
-            (_http_response(200, {}), "Réponse API inattendue."),
+            (_http_response(200, {}), "Démarches numériques a renvoyé une réponse inattendue"),
         ],
     )
     def test_dn_failures_are_unavailable(self, post_result, message):
-        with pytest.raises(DnUnavailableError, match=f"^{message}$"):
+        with pytest.raises(DnUnavailableError) as error:
             self._access(post_result)
+
+        assert str(error.value) == message
 
     @pytest.mark.parametrize(
         "api_token,demarche_number,message",
         [
-            ("token", "", "demarche_number manquant"),
+            ("token", "", "Numéro de démarche manquant"),
             ("token", "abc", "Numéro de démarche invalide : abc"),
             ("", "123", "Token API non fourni"),
         ],
@@ -397,8 +413,10 @@ class TestGetDemarcheInstructeurs:
             }
         )
 
-        with pytest.raises(Exception, match=error_message):
+        with pytest.raises(Exception) as error:
             get_demarche_instructeurs(42)
+
+        assert error_message in (error.value.detail or "")
 
     @patch("dn.client.get_session_with_retries")
     def test_missing_token_raises_without_request(self, mock_session_factory):
@@ -769,8 +787,10 @@ class TestGetDeletedDossiers:
         )
         mock_session_factory.return_value = session
 
-        with pytest.raises(Exception, match="Erreur interne"):
+        with pytest.raises(Exception) as error:
             get_deleted_dossiers(7)
+
+        assert "Erreur interne" in (error.value.detail or "")
 
     @patch("dn.client.get_session_with_retries")
     @patch("dn.client.API_TOKEN", "test-token")
@@ -1028,8 +1048,10 @@ class TestIterDemarcheDossierPages:
         )
         mock_session.return_value = session
 
-        with pytest.raises(Exception, match="Erreur interne"):
+        with pytest.raises(Exception) as error:
             list(iter_demarche_dossier_pages(123))
+
+        assert "Erreur interne" in (error.value.detail or "")
 
     @patch("dn.client.get_session_with_retries")
     @patch("dn.client.API_TOKEN", "test-token")
@@ -1345,8 +1367,10 @@ class TestIterFilteredDossierPages:
         pages = iter_filtered_dossier_pages(123, groupe_numbers=[10, 20])
 
         assert _numbers([next(pages)]) == [[1]]
-        with pytest.raises(Exception, match="Erreur interne"):
+        with pytest.raises(Exception) as error:
             next(pages)
+
+        assert "Erreur interne" in (error.value.detail or "")
 
     @patch("dn.client.get_session_with_retries")
     @patch("dn.client.API_TOKEN", "test-token")
@@ -1389,8 +1413,10 @@ class TestIterFilteredDossierPages:
         ]
         mock_session.return_value = session
 
-        with pytest.raises(Exception, match="Service indisponible"):
+        with pytest.raises(Exception) as error:
             next(iter_filtered_dossier_pages(123, groupe_numbers=[10]))
+
+        assert "Service indisponible" in (error.value.detail or "")
         session.post.assert_called_once()
 
     @patch("dn.client.get_session_with_retries")
@@ -1441,8 +1467,10 @@ class TestGetDemarcheGroupeNumbers:
         )
         mock_session.return_value = session
 
-        with pytest.raises(Exception, match="Unauthorized"):
+        with pytest.raises(Exception) as error:
             get_demarche_groupe_numbers(123)
+
+        assert "Unauthorized" in (error.value.detail or "")
 
     @patch("dn.client.get_session_with_retries")
     @patch("dn.client.API_TOKEN", "test-token")
@@ -1582,8 +1610,10 @@ class TestGetCleanDemarcheSchema:
             json_data={"data": None, "errors": [{"message": "Demarche introuvable"}]}
         )
 
-        with pytest.raises(Exception, match="Demarche introuvable"):
+        with pytest.raises(Exception) as error:
             get_clean_demarche_schema(123)
+
+        assert "Demarche introuvable" in (error.value.detail or "")
 
     def test_seules_les_autres_erreurs_sont_signalees(self, mock_request):
         """Les erreurs de permissions sont retirées du message d'erreur"""
@@ -1600,7 +1630,8 @@ class TestGetCleanDemarcheSchema:
         with pytest.raises(Exception) as error:
             get_clean_demarche_schema(123)
 
-        assert str(error.value) == "GraphQL errors: Demarche introuvable"
+        assert str(error.value) == "Démarches numériques a renvoyé une erreur"
+        assert error.value.detail == "Demarche introuvable"
 
     def test_requete_porte_le_token_et_le_numero_de_demarche(self, mock_request):
         mock_request.return_value = _mock_response(

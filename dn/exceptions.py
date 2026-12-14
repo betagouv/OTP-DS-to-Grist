@@ -28,7 +28,10 @@ class DnGraphQLError(OTPDNException, OTPExternalAPIError):
 
     def __init__(self, messages: list[str]):
         self.messages = messages
-        super().__init__(f"GraphQL errors: {', '.join(messages)}")
+        super().__init__(
+            "Démarches numériques a renvoyé une erreur",
+            detail="; ".join(messages),
+        )
 
 
 class DnTokenNotConfiguredError(OTPDNException, OTPValueError):

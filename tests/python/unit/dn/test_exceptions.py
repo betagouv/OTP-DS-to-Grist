@@ -53,4 +53,5 @@ class TestDnGraphQLError:
     def test_messages_attribute_and_message(self):
         error = DnGraphQLError(["a", "b"])
         assert error.messages == ["a", "b"]
-        assert str(error) == "GraphQL errors: a, b"
+        assert str(error) == "Démarches numériques a renvoyé une erreur"
+        assert error.detail == "a; b"

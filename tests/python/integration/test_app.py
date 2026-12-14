@@ -982,7 +982,10 @@ class TestErrorHandling:
     @patch("app.require_demarche_access")
     def test_api_test_connection_demarches_invalid_token(self, mock_test, client):
         """Test token invalide Démarches"""
-        mock_test.side_effect = DemarcheNoAccessError("Erreur API: Unauthorized")
+        mock_test.side_effect = DemarcheNoAccessError(
+            "Le jeton API ne permet pas d'accéder à cette démarche "
+            "(jeton invalide ou expiré, ou démarche introuvable)"
+        )
 
         test_data = {
             "type": "demarches",
@@ -999,7 +1002,7 @@ class TestErrorHandling:
         assert response.status_code == 200
         data = json.loads(response.data)
         assert data["success"] is False
-        assert "Unauthorized" in data["message"]
+        assert "ne permet pas d'accéder à cette démarche" in data["message"]
 
     @patch.object(ConfigManager, "load_config_by_id")
     def test_api_test_connection_demarches_with_otp_config_id_not_found(

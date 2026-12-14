@@ -1727,7 +1727,9 @@ class TestSyncManager:
         self, mock_subprocess, mock_session_local
     ):
         """Un jeton DN refusé bloque la synchro et désactive le planning"""
-        self.demarche_access_mock.side_effect = DemarcheNoAccessError("Token expiré")
+        self.demarche_access_mock.side_effect = DemarcheNoAccessError(
+            "Le jeton API Démarches numériques est expiré"
+        )
         # Sortie simulée : si la synchro passait quand même, le test échouerait
         # sur les assertions au lieu de bloquer sur la lecture du sous-processus
         mock_subprocess.return_value = create_mock_process(
@@ -1753,7 +1755,7 @@ class TestSyncManager:
 
         assert result["success"] is False
         assert result["error_code"] == 2
-        assert "Token expiré" in result["message"]
+        assert "Le jeton API Démarches numériques est expiré" in result["message"]
         self.demarche_access_mock.assert_called_once_with("expired_token", "12345")
         mock_subprocess.assert_not_called()
 
@@ -1770,7 +1772,7 @@ class TestSyncManager:
     ):
         """DN injoignable : la synchro est refusée, sans désactiver le planning"""
         self.demarche_access_mock.side_effect = DnUnavailableError(
-            "Erreur de connexion à l'API: 503"
+            "Démarches numériques indisponible (HTTP 503)"
         )
         mock_subprocess.return_value = create_mock_process(
             "Dossiers traités avec succès: 1\nTotal dossiers traités: 1\n"
