@@ -104,8 +104,10 @@ class TestGristReadError:
         error = GristReadError("Dossiers", self._response(500, {"error": "boom"}))
         assert error.table_id == "Dossiers"
         assert error.status_code == 500
-        assert "boom" in str(error)
+        assert str(error) == "Grist n'a pas pu lire la table Dossiers"
+        assert error.detail == "500 : boom"
 
     def test_falls_back_to_body_text(self):
         error = GristReadError("Dossiers", self._response(503, text="indisponible"))
-        assert "indisponible" in str(error)
+        assert str(error) == "Grist n'a pas pu lire la table Dossiers"
+        assert "indisponible" in error.detail

@@ -33,8 +33,8 @@ class GristReadError(OTPGristException, OTPExternalAPIError):
         self.table_id: str = table_id
         self.status_code: int = response.status_code
         super().__init__(
-            f"Grist n'a pas pu lire la table {table_id} "
-            f"({response.status_code} : {_error_detail(response)})"
+            f"Grist n'a pas pu lire la table {table_id}",
+            detail=f"{response.status_code} : {_error_detail(response)}",
         )
 
 
@@ -89,9 +89,19 @@ class GristBaseUrlWhitelistError(OTPGristException, OTPValueError):
 class GristDocumentIdMissingError(OTPGristException, OTPValueError):
     """Appel d'une méthode du client sans identifiant de document."""
 
+    def __init__(
+        self, message: str = "Identifiant du document Grist manquant", detail: str | None = None
+    ) -> None:
+        super().__init__(message, detail=detail)
+
 
 class GristInvalidColumnError(OTPGristException, OTPValueError):
     """Définition de colonne Grist sans id ou sans type."""
+
+    def __init__(
+        self, message: str = "Définition de colonne Grist invalide", detail: str | None = None
+    ) -> None:
+        super().__init__(message, detail=detail)
 
 
 class GristPageNotFoundError(OTPGristException, OTPRuntimeError):

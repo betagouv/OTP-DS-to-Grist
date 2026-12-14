@@ -36,9 +36,11 @@ class TestMainGristReadError:
             line for line in captured.out.splitlines() if line.startswith("ERREUR:")
         ]
         assert error_lines == [
-            "ERREUR: Grist n'a pas pu lire la table Demarche_128651_dossiers "
-            "(400 : [Sandbox] MemoryError). Synchronisation interrompue pour ne "
-            "pas créer de doublons ; elle reprendra au prochain lancement."
+            "ERREUR: Grist n'a pas pu lire la table Demarche_128651_dossiers. "
+            "Synchronisation interrompue pour ne pas créer de doublons ; "
+            "elle reprendra au prochain lancement."
         ]
+        # Le détail brut (corps de la réponse Grist) ne fuite pas côté utilisateur
+        assert "[Sandbox] MemoryError" not in captured.out
         assert "Traceback" not in captured.err
 

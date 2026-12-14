@@ -29,7 +29,7 @@ from grist.pages import (
     get_parent_page_name,
     get_parent_table_id,
 )
-from utils.log import log, log_error, log_progress, log_verbose
+from utils.log import full_message_of, log, log_error, log_progress, log_verbose
 from utils.rate_limited_session import RateLimitedSession, build_rate_limited_session
 
 # Configuration du rate limiting réactif des appels à l'API Grist,
@@ -112,13 +112,13 @@ class GristClient:
         try:
             return self.get_profile().get("email")
         except Exception as e:
-            log_error(f"/profile/user indisponible: {e}")
+            log_error(f"/profile/user indisponible: {full_message_of(e)}")
 
             return None
 
     def get_existing_dossier_numbers(self, table_id: str) -> dict[str, int]:
         if not self.doc_id:
-            raise GristDocumentIdMissingError("Document ID is required")
+            raise GristDocumentIdMissingError()
 
         log_progress.log("Récupération des enregistrements existants")
 
@@ -169,7 +169,7 @@ class GristClient:
 
     def get_document_info(self, timeout: float | None = 10) -> dict[str, Any]:
         if not self.doc_id:
-            raise GristDocumentIdMissingError("Document ID is required")
+            raise GristDocumentIdMissingError()
 
         url = f"{self.base_url}/docs/{self.doc_id}"
         log_verbose(f"GET {url}")
@@ -225,7 +225,7 @@ class GristClient:
         ("owners", "editors", ...).
         """
         if not self.doc_id:
-            raise GristDocumentIdMissingError("Document ID is required")
+            raise GristDocumentIdMissingError()
 
         url = f"{self.base_url}/docs/{self.doc_id}/access"
         log_verbose(f"PATCH {url}")
@@ -248,7 +248,7 @@ class GristClient:
         traduit ici en une simple liste de champs, un dict par ligne.
         """
         if not self.doc_id:
-            raise GristDocumentIdMissingError("Document ID is required")
+            raise GristDocumentIdMissingError()
 
         url = f"{self.base_url}/docs/{self.doc_id}/sql"
         log_verbose(f"GET {url} : {sql}")
@@ -265,7 +265,7 @@ class GristClient:
 
     def list_tables(self) -> dict[str, Any]:
         if not self.doc_id:
-            raise GristDocumentIdMissingError("Document ID is required")
+            raise GristDocumentIdMissingError()
 
         url = f"{self.base_url}/docs/{self.doc_id}/tables"
         log_verbose(f"GET {url}")
@@ -281,7 +281,7 @@ class GristClient:
         self, table_id: str, columns: list[dict[str, Any]]
     ) -> dict[str, Any]:
         if not self.doc_id:
-            raise GristDocumentIdMissingError("Document ID is required")
+            raise GristDocumentIdMissingError()
 
         url = f"{self.base_url}/docs/{self.doc_id}/tables"
         data = {"tables": [{"id": table_id, "columns": columns}]}
@@ -289,10 +289,10 @@ class GristClient:
 
         for col in columns:
             if "id" not in col or not col["id"]:
-                raise GristInvalidColumnError(f"Column missing id: {col}")
+                raise GristInvalidColumnError("Colonne sans identifiant", detail=str(col)[:200])
 
             if "type" not in col or not col["type"]:
-                raise GristInvalidColumnError(f"Column missing type: {col}")
+                raise GristInvalidColumnError("Colonne sans type", detail=str(col)[:200])
 
         response = self._get_session().post(url, headers=self.headers, json=data)
         if response.status_code != 200:
@@ -307,7 +307,7 @@ class GristClient:
         try:
             col_ids = list(self.get_columns(created_table_id))
         except requests.RequestException as e:
-            log_error(f"Déliage des colonnes de {created_table_id} impossible : {e}")
+            log_error(f"Déliage des colonnes de {created_table_id} impossible : {full_message_of(e)}")
             return result
 
         self._untie_columns(created_table_id, col_ids)
@@ -338,7 +338,7 @@ class GristClient:
         except Exception as e:
             log_error(
                 f"Rangement de la page de {created_table_id} sous "
-                f"« {get_parent_page_name(demarche_number)} » impossible : {e}. "
+                f"« {get_parent_page_name(demarche_number)} » impossible : {full_message_of(e)}. "
                 "La page reste à la racine, la synchro continue."
             )
 
@@ -350,7 +350,7 @@ class GristClient:
         Retourne un dict vide en cas d'erreur.
         """
         if not self.doc_id:
-            raise GristDocumentIdMissingError("Document ID is required")
+            raise GristDocumentIdMissingError()
 
         url = f"{self.base_url}/docs/{self.doc_id}/tables/{table_id}/columns"
         log_verbose(f"GET {url}")
@@ -377,7 +377,7 @@ class GristClient:
         Retourne la réponse HTTP brute : l'appelant gère lui-même le statut.
         """
         if not self.doc_id:
-            raise GristDocumentIdMissingError("Document ID is required")
+            raise GristDocumentIdMissingError()
 
         url = f"{self.base_url}/docs/{self.doc_id}/tables/{table_id}/records"
         log_verbose(f"GET {url}")
@@ -395,7 +395,7 @@ class GristClient:
         lui-même le statut.
         """
         if not self.doc_id:
-            raise GristDocumentIdMissingError("Document ID is required")
+            raise GristDocumentIdMissingError()
 
         url = f"{self.base_url}/docs/{self.doc_id}/tables/{table_id}/columns"
         log_verbose(f"POST {url}")
@@ -415,7 +415,7 @@ class GristClient:
         Retourne la réponse HTTP brute : l'appelant gère lui-même le statut.
         """
         if not self.doc_id:
-            raise GristDocumentIdMissingError("Document ID is required")
+            raise GristDocumentIdMissingError()
 
         url = f"{self.base_url}/docs/{self.doc_id}/tables/{table_id}/records"
         log_verbose(f"POST {url}")
@@ -435,7 +435,7 @@ class GristClient:
         Retourne la réponse HTTP brute : l'appelant gère lui-même le statut.
         """
         if not self.doc_id:
-            raise GristDocumentIdMissingError("Document ID is required")
+            raise GristDocumentIdMissingError()
 
         url = f"{self.base_url}/docs/{self.doc_id}/tables/{table_id}/records"
         log_verbose(f"PATCH {url}")
@@ -454,7 +454,7 @@ class GristClient:
         Retourne la réponse HTTP brute : l'appelant gère lui-même le statut.
         """
         if not self.doc_id:
-            raise GristDocumentIdMissingError("Document ID is required")
+            raise GristDocumentIdMissingError()
 
         url = f"{self.base_url}/docs/{self.doc_id}/tables/{table_id}/records/delete"
         log_verbose(f"POST {url}")
@@ -470,7 +470,7 @@ class GristClient:
         Retourne la réponse HTTP brute : l'appelant gère lui-même le statut.
         """
         if not self.doc_id:
-            raise GristDocumentIdMissingError("Document ID is required")
+            raise GristDocumentIdMissingError()
 
         url = f"{self.base_url}/docs/{self.doc_id}/apply"
         log_verbose(f"POST {url} : {len(actions)} action(s)")
@@ -495,7 +495,7 @@ class GristClient:
             existing_records: Cache optionnel des enregistrements existants (dict)
         """
         if not self.doc_id:
-            raise GristDocumentIdMissingError("Document ID is required")
+            raise GristDocumentIdMissingError()
 
         # Utiliser le cache s'il est fourni, même vide (table encore vide) :
         # le relire ici remplacerait le dict de l'appelant, qui ne recevrait
@@ -773,7 +773,8 @@ class GristClient:
         response = self.apply_user_actions(actions)
         if response.status_code != 200:
             raise GristApplyRefusedError(
-                f"/apply refusé ({response.status_code} : {_error_detail(response)})"
+                "Grist a refusé la modification du document",
+                detail=f"HTTP {response.status_code} : {_error_detail(response)}",
             )
 
     def _untie_columns(self, table_id: str, col_ids: list[str]) -> None:
@@ -804,7 +805,7 @@ class GristClient:
                 url, headers=self.headers, json=payload
             )
         except requests.RequestException as e:
-            log_error(f"Déliage des colonnes de {table_id} impossible : {e}")
+            log_error(f"Déliage des colonnes de {table_id} impossible : {full_message_of(e)}")
             return
 
         if response.status_code != 200:
