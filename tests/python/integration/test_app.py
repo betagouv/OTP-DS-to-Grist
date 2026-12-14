@@ -22,6 +22,7 @@ from grist.exceptions import (
 )
 from grist.service_account import ResolvedGristKey
 from security.exceptions import WidgetTokenInvalidError, WidgetTokenUnavailableError
+from utils.exceptions import OTPExternalAPIError
 from sync.scheduled_sync import DAILY_SYNC_JOB_ID
 from sync.exceptions import SyncSeriesAlreadyRunningError
 from tests.python.integration.conftest import FAKE_VITE_JS
@@ -1310,9 +1311,11 @@ class TestErrorHandling:
         assert "task_id" in data
 
     @patch.object(ConfigManager, "save_config")
-    def test_api_config_post_save_failure(self, mock_save, client):
-        """Test échec de sauvegarde configuration"""
-        mock_save.side_effect = Exception("Erreur BDD")
+    def test_api_config_post_save_failure(self, mock_save, client, capsys):
+        """Échec de sauvegarde : message générique au client, détail brut dans les logs serveur"""
+        mock_save.side_effect = OTPExternalAPIError(
+            "Échec de la sauvegarde", detail="HTTP 500 - détail brut"
+        )
 
         config_data = {
             "ds_api_token": "token",
@@ -1331,6 +1334,11 @@ class TestErrorHandling:
         data = json.loads(response.data)
         assert data["success"] is False
         assert "Erreur interne lors de la sauvegarde" in data["message"]
+        assert "détail brut" not in data["message"]
+
+        # Le détail brut reste dans les logs serveur (utils.log)
+        server_log = capsys.readouterr().out
+        assert "détail brut" in server_log
 
     @patch("app.SessionLocal")
     def test_api_schedule_post_success(self, mock_session, client):

@@ -147,7 +147,7 @@ def check_banned_ip() -> tuple[Response, int] | None:
         # Sans la base, l'IP ne peut être ni refusée ni autorisée
         log_error(
             f"Vérification du bannissement impossible pour l'IP {client_ip} : "
-            f"base de données en défaut ({e})"
+            f"base de données en défaut ({full_message_of(e)})"
         )
         abort(500)
 
@@ -212,7 +212,7 @@ def check_and_count_ip(response: Response) -> Response:
             # fois par Flask : la réponse 500 est donc renvoyée directement
             log_error(
                 f"Bannissement de l'IP {client_ip} non enregistré : "
-                f"base de données en défaut ({e})"
+                f"base de données en défaut ({full_message_of(e)})"
             )
             return _server_error_response()
 
@@ -393,7 +393,7 @@ def api_config():
         except ConfigNotFoundError:
             raise
         except Exception as e:
-            log_error(f"Erreur lors de la sauvegarde: {e}")
+            log_error(f"Erreur lors de la sauvegarde: {full_message_of(e)}")
             return jsonify(
                 {"success": False, "message": "Erreur interne lors de la sauvegarde."}
             ), 500
@@ -429,7 +429,7 @@ def api_delete_config():
     except Exception as e:
         db.rollback()
         log_error(
-            f"Erreur lors de la suppression de la configuration {requested_config_id}: {e}"
+            f"Erreur lors de la suppression de la configuration {requested_config_id}: {full_message_of(e)}"
         )
         return jsonify(
             {"success": False, "message": "Erreur interne lors de la suppression"}
@@ -528,7 +528,8 @@ def api_schedule():
 
     except Exception as e:
         db.rollback()
-        log_error(f"Erreur dans api_schedule: {e}")
+        log_error(f"Erreur dans api_schedule: {full_message_of(e)}")
+
         return jsonify(
             {"success": False, "message": "Une erreur interne est survenue."}
         ), 500
@@ -616,7 +617,8 @@ def api_groups():
         return jsonify(groups)
 
     except Exception as e:
-        log_error(f"Erreur lors de la récupération des groupes : {e}")
+        log_error(f"Erreur lors de la récupération des groupes : {full_message_of(e)}")
+
         return error_response(
             "Erreur lors de la récupération des groupes", 400
         )
@@ -678,8 +680,9 @@ def api_sync_log_latest_by_demarche():
 
     except Exception as e:
         log_error(
-            f"Erreur lors de la lecture des dernières synchronisations par démarche: {e}"
+            f"Erreur lors de la lecture des dernières synchronisations par démarche: {full_message_of(e)}"
         )
+
         return jsonify({"success": False, "message": "Erreur interne du serveur"}), 500
     finally:
         db.close()
@@ -737,7 +740,8 @@ def api_start_sync():
     except ConfigNotFoundError:
         raise
     except Exception as e:
-        log_error(f"Erreur lors du démarrage de la synchronisation: {e}")
+        log_error(f"Erreur lors du démarrage de la synchronisation: {full_message_of(e)}")
+
         return jsonify({"success": False, "message": "Erreur interne du serveur"}), 500
 
 
@@ -795,8 +799,9 @@ def api_start_sync_all():
         ), 409
     except Exception as e:
         log_error(
-            f"Erreur lors du démarrage de la synchronisation de toutes les démarches: {e}"
+            f"Erreur lors du démarrage de la synchronisation de toutes les démarches: {full_message_of(e)}"
         )
+
         return jsonify({"success": False, "message": "Erreur interne du serveur"}), 500
 
 
@@ -890,7 +895,7 @@ def _mark_configs_used(otp_config_ids: Iterable[int]) -> None:
         config_usage.mark_used(client_ip, otp_config_ids)
     except Exception as e:
         log_error(
-            f"Utilisation des configurations non enregistrée pour l'IP {client_ip} : {e}"
+            f"Utilisation des configurations non enregistrée pour l'IP {client_ip} : {full_message_of(e)}"
         )
 
 
