@@ -46,14 +46,13 @@ class GristKeyNoAccessError(GristKeyAccessError):
     """La clé API ne voit pas le document (401, 403 ou 404)."""
 
     def __init__(self, status_code: int | None = None, response_text: str = "") -> None:
-        super().__init__("Clé API sans accès au document Grist")
         self.status_code = status_code
         self.response_text = response_text
-
-    @property
-    def detail(self) -> str:
-        """Détail de l'erreur renvoyée par Grist (champ `error` du corps JSON)."""
-        return _error_detail_from_text(self.response_text)
+        super().__init__(
+            "Clé API sans accès au document Grist",
+            # Détail de l'erreur renvoyée par Grist (champ `error` du corps JSON)
+            detail=_error_detail_from_text(response_text),
+        )
 
 
 class GristKeyInsufficientAccessError(GristKeyAccessError):
