@@ -72,6 +72,6 @@
   },
   "forwardPorts": [5000],
   "overrideCommand": true,
-  "postCreateCommand": "poetry install --with dev && npm install",
+  "postCreateCommand": "poetry install --with dev && npm install && npm run build",
   "shutdownAction": "stopCompose"
 }

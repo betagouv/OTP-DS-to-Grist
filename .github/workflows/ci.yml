@@ -47,3 +47,43 @@ jobs:
              - run: pip install poetry
              - run: poetry install --with dev
              - run: poetry run poe test-db
+    smoke-docker:
+         # Vérifie que l'application démarre via Docker et sert le front buildé
+         runs-on: ubuntu-latest
+         env:
+             # Ignore docker-compose.override.yml, qui exige un .env absent en CI
+             COMPOSE_FILE: docker-compose.yml
+             # Base jetable propre au job : ces valeurs ne sont pas des secrets
+             POSTGRES_DB: otp_ci
+             POSTGRES_USER: otp
+             POSTGRES_PASSWORD: otp
+             # Depuis le conteneur app, la base est atteinte par le nom de service
+             DOCKER_DATABASE_URL: postgresql://otp:otp@db:5432/otp_ci
+             GRIST_BASE_URL_WHITELIST: '*.gouv.fr'
+             # Valeur jetable de CI (pas un secret) pour le chiffrement des configs
+             ENCRYPTION_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+         steps:
+             - uses: actions/checkout@v4
+             - uses: actions/setup-node@v4
+               with:
+                 node-version: '24'
+             # static/dist est git-ignoré : le front doit être buildé pour être servi
+             - run: npm run build
+             - run: docker compose build app
+             - run: docker compose up -d --wait db
+             - run: docker compose up -d app
+             - name: Attendre la réponse de l'application
+               run: |
+                 for i in $(seq 1 60); do
+                   code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:5000/ || true)
+                   [ "$code" = "200" ] && { echo "GET / -> $code"; exit 0; }
+                   sleep 2
+                 done
+                 docker compose logs app
+                 exit 1
+             - name: Vérifier que le front buildé est servi
+               run: |
+                 asset=$(curl -s http://localhost:5000/ | grep -o '/static/dist/assets/[^"]*\.js' | head -1)
+                 echo "asset: $asset"
+                 curl -fsS -o /dev/null -w "GET $asset -> %{http_code}\n" "http://localhost:5000$asset"
+             - run: docker compose down
