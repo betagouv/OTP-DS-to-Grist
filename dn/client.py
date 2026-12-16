@@ -756,10 +756,10 @@ def get_deleted_dossiers(
     demarche_number: int, deleted_since: str = None
 ) -> List[Dict[str, Any]]:
     """
-    Récupère les dossiers supprimés d'une démarche, en fusionnant :
-    - deletedDossiers : suppression confirmée par DN
-    - pendingDeletedDossiers : suppression en attente (période de grâce), mais déjà
-    invisible pour les instructeurs dans DN — traité ici comme supprimé.
+    Récupère les dossiers supprimés d'une démarche, en réunissant :
+    - deletedDossiers : suppression définitive (`definitive` vrai)
+    - pendingDeletedDossiers : dossier à la corbeille, encore restaurable mais déjà
+    invisible pour les instructeurs dans DN (`definitive` faux).
     Pagination complète sur les deux connexions.
     deleted_since (ISO8601) limite deletedDossiers aux suppressions récentes.
     """
@@ -785,7 +785,7 @@ def get_deleted_dossiers(
         "since": deleted_since,
     }
     for page in _iter_connection_pages(query_deleted, variables, "deletedDossiers"):
-        all_deleted.extend(page)
+        all_deleted.extend({**dossier, "definitive": True} for dossier in page)
 
     # --- pendingDeletedDossiers (en attente, mais déjà invisible pour les instructeurs) ---
     query_pending = """
@@ -802,7 +802,7 @@ def get_deleted_dossiers(
     for page in _iter_connection_pages(
         query_pending, variables, "pendingDeletedDossiers"
     ):
-        all_deleted.extend(page)
+        all_deleted.extend({**dossier, "definitive": False} for dossier in page)
 
     return all_deleted
 

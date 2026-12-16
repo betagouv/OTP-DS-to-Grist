@@ -105,6 +105,23 @@ describe('SyncSeriesTable', () => {
     expect(cells(wrapper, 0)[2].find('.fr-badge--success').text()).toBe('Terminée')
   })
 
+  it.each([
+    [0, 'Dossiers : 2 à la corbeille ou supprimé(s)'],
+    [14, '14 dossiers mis à jour/ajoutés, 2 à la corbeille ou supprimé(s)']
+  ])('shows the deleted dossiers with %i updated ones', async (successCount, expected) => {
+    const wrapper = mount(SyncSeriesTable, { props: { titles: TITLES } })
+    recordTaskUpdate('task_1', {
+      status: 'completed',
+      message: 'Tâche terminée avec succès',
+      result: { success_count: successCount, error_count: 0, deleted_dossiers_count: 2 },
+      sync_reason: 'synced',
+      logs: []
+    })
+    await wrapper.vm.$nextTick()
+
+    expect(cells(wrapper, 0)[1].text()).toBe(expected)
+  })
+
   it('tells when Grist is already up to date', async () => {
     const wrapper = mount(SyncSeriesTable, { props: { titles: TITLES } })
     recordTaskUpdate('task_1', {

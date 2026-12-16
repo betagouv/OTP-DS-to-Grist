@@ -90,6 +90,19 @@ class TestParseOutput:
         assert result["success_count"] == 0
         assert result["error_count"] == 0
 
+    def test_deletion_alone_is_not_already_up_to_date(self):
+        """Régression : une synchro qui ne marque que des suppressions annonçait
+        « Grist déjà à jour »."""
+        result = parse_output(
+            [
+                "Aucun dossier modifié ou ajouté depuis la dernière sync",
+                "Nombre de dossiers marqués supprimés dans Grist : 1",
+            ]
+        )
+        assert result["sync_reason"] == "synced"
+        assert result["deleted_dossiers_count"] == 1
+        assert "1 dossier(s) à la corbeille ou supprimé(s)" in result["message"]
+
     def test_calcul_total_auto(self):
         lines = [
             "Dossiers traités avec succès: 5",

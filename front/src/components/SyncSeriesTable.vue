@@ -48,7 +48,13 @@ const resultMessage = (task) => {
   if (task.status !== 'completed') return task.message
   if (task.syncReason === 'already_up_to_date') return 'Grist déjà à jour'
 
-  return `${task.result?.success_count ?? 0} dossiers mis à jour/ajoutés`
+  const updatedCount = task.result?.success_count ?? 0
+  const deletedCount = task.result?.deleted_dossiers_count ?? 0
+  const deleted = `${deletedCount} à la corbeille ou supprimé(s)`
+  if (deletedCount > 0 && updatedCount === 0) return `Dossiers : ${deleted}`
+  const updated = `${updatedCount} dossiers mis à jour/ajoutés`
+
+  return deletedCount > 0 ? `${updated}, ${deleted}` : updated
 }
 
 // Message suivi, une fois la synchro terminée, de sa date au format court

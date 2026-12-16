@@ -226,6 +226,7 @@ def parse_output(output_lines: list[str]) -> dict:
     already_up_to_date = (
         success_count == 0
         and error_count == 0
+        and nb_deleted == 0
         and any(
             "déjà à jour" in line or "Aucun dossier modifié" in line
             for line in output_lines
@@ -238,7 +239,7 @@ def parse_output(output_lines: list[str]) -> dict:
         else f"Synchronisation terminée avec {error_count} erreurs sur {total_processed} dossiers"
     )
     if nb_deleted > 0:
-        message += f" — {nb_deleted} dossier(s) supprimé(s) dans DN (mis à jour dans Grist)"
+        message += f" — {nb_deleted} dossier(s) à la corbeille ou supprimé(s) dans DN"
 
     return {
         "success": error_count == 0,

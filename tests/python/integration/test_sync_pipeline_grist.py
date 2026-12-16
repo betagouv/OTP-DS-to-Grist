@@ -976,6 +976,44 @@ class TestSyncPipelineGrist:
         assert dossier["date_passage_en_instruction"] == "2024-01-03T10:00:00Z"
         assert dossier["date_suppression_par_usager"] == "2024-01-04T10:00:00Z"
 
+    def test_restored_dossier_is_no_longer_marked_deleted(self):
+        """Un dossier marqué supprimé que DN renvoie à nouveau a été restauré :
+        ses colonnes de suppression sont vidées, celles d'un dossier toujours à
+        la corbeille (absent de la liste de DN) sont conservées.
+
+        Régression : `dossiers_supprimes_DN` et `date_suppression` restaient
+        renseignées après la restauration."""
+
+        def trashed(number):
+            return {
+                "dossier_number": number,
+                tables.DELETED_COLUMN_ID: True,
+                tables.DELETION_STATE_COLUMN_ID: tables.DELETION_STATE_TRASH,
+                tables.DELETION_DATE_COLUMN_ID: "2024-01-01T00:00:00Z",
+                tables.DELETION_REASON_COLUMN_ID: "user_request",
+            }
+
+        server = FakeGristServer(
+            initial_records={DOSSIERS_TABLE: [trashed(1), trashed(2)]}
+        )
+        dn_server = FakeDemarchesServer(
+            [make_dossier(1, dateDerniereModification="2024-01-03T00:00:00Z")]
+        )
+
+        result, _ = run_pipeline(
+            server,
+            dn_server,
+            parallel=False,
+            dates=SinceDates("2024-01-02T00:00:00Z", "2024-01-02T00:00:00Z"),
+        )
+
+        assert result is True
+        restored, still_trashed = server.rows(DOSSIERS_TABLE)
+        assert {
+            column_id: restored[column_id] for column_id in tables.NOT_DELETED_FIELDS
+        } == tables.NOT_DELETED_FIELDS
+        assert still_trashed == trashed(2)
+
     def test_pipeline_sends_sync_log_values_line(self, capsys):
         """Le pipeline émet une ligne SYNC_LOG_VALUES unique portant la durée et les
         dates de la synchro suivante — parsée côté parent par `parse_output`."""

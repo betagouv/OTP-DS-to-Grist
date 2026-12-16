@@ -634,7 +634,7 @@ class TestGetDeletedDossiers:
     @patch("dn.client.get_session_with_retries")
     @patch("dn.client.API_TOKEN", "test-token")
     def test_merges_deleted_and_pending(self, mock_session_factory):
-        """Fusionne deletedDossiers et pendingDeletedDossiers"""
+        """Réunit deletedDossiers (définitifs) et pendingDeletedDossiers (corbeille)"""
         deleted_resp = {
             "data": {
                 "demarche": {
@@ -664,7 +664,10 @@ class TestGetDeletedDossiers:
 
         result = get_deleted_dossiers(7)
 
-        assert [d["number"] for d in result] == [1, 2]
+        assert [(d["number"], d["definitive"]) for d in result] == [
+            (1, True),
+            (2, False),
+        ]
         assert mock_session.post.call_count == 2
 
     @patch("dn.client.get_session_with_retries")

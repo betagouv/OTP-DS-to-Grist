@@ -21,6 +21,7 @@ from grist.column_cache import ColumnCache
 from grist.columns import hide_columns_with_id
 from grist.formatter import format_value
 from grist.tables import (
+    NOT_DELETED_FIELDS,
     create_columns_from_schema,
     create_avis_table,
     ensure_sync_table_structure,
@@ -460,6 +461,9 @@ def process_demarche_for_grist_optimized(
 
                 if "dossier_number" not in dossier_record:
                     dossier_record["dossier_number"] = dossier_num
+
+                # Un dossier restauré depuis la corbeille n'est plus supprimé
+                dossier_record.update(NOT_DELETED_FIELDS)
 
                 # Extraire les instructeurs qui suivent ce dossier
                 instructeurs = dossier_data.get("instructeurs", [])
@@ -967,7 +971,7 @@ def process_demarche_for_grist_optimized(
                     "%d/%m/%Y à %H:%M:%S"
                 )
                 log(
-                    f"Aucun dossier modifié ou ajouté depuis la dernière sync ({cursor_fr}) — Grist déjà à jour"
+                    f"Aucun dossier modifié ou ajouté depuis la dernière sync ({cursor_fr})"
                 )
             else:
                 log("Aucun dossier ne correspond aux critères de filtrage")
