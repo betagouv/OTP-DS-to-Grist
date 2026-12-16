@@ -5,6 +5,7 @@ from grist.tables import (
     DELETED_COLUMN_ID,
     DELETION_DATE_COLUMN_ID,
     DELETION_REASON_COLUMN_ID,
+    DELETION_STATE_COLUMN_ID,
     PJ_OCR_GRIST_TYPES,
     create_columns_from_schema,
     ensure_sync_table_structure,
@@ -151,6 +152,7 @@ class TestCreateColumnsFromSchemaDossier:
             column_id: (by_id[column_id]["type"], by_id[column_id]["fields"])
             for column_id in (
                 DELETED_COLUMN_ID,
+                DELETION_STATE_COLUMN_ID,
                 DELETION_DATE_COLUMN_ID,
                 DELETION_REASON_COLUMN_ID,
             )
@@ -158,6 +160,10 @@ class TestCreateColumnsFromSchemaDossier:
             DELETED_COLUMN_ID: (
                 "Bool",
                 {"type": "Bool", "label": "Dossiers supprimés DN"},
+            ),
+            DELETION_STATE_COLUMN_ID: (
+                "Text",
+                {"type": "Text", "label": "État de suppression"},
             ),
             DELETION_DATE_COLUMN_ID: (
                 "DateTime",

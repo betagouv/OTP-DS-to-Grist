@@ -34,10 +34,24 @@ PJ_OCR_RIB_FALLBACK = [
 ]
 
 # Colonnes de la table dossiers remplies par la tâche des dossiers supprimés
-# (`sync.tasks.deleted_dossiers`), jamais par l'écriture des dossiers.
+# (`sync.tasks.deleted_dossiers`) et vidées par l'écriture des dossiers.
 DELETED_COLUMN_ID = "dossiers_supprimes_DN"
+DELETION_STATE_COLUMN_ID = "etat_suppression"
 DELETION_DATE_COLUMN_ID = "date_suppression"
 DELETION_REASON_COLUMN_ID = "raison_suppression"
+
+# Valeurs de `etat_suppression` (vide pour un dossier non supprimé)
+DELETION_STATE_TRASH = "À la corbeille"
+DELETION_STATE_DEFINITIVE = "Supprimé définitivement"
+
+# DN ne liste parmi les dossiers que ceux visibles par l'administration : en
+# recevoir un prouve qu'il n'est pas, ou plus (restauration), supprimé.
+NOT_DELETED_FIELDS = {
+    DELETED_COLUMN_ID: False,
+    DELETION_STATE_COLUMN_ID: None,
+    DELETION_DATE_COLUMN_ID: None,
+    DELETION_REASON_COLUMN_ID: None,
+}
 
 # Colonnes posées à la création des tables champs et annotations : les
 # colonnes du schéma, sans type obligatoire, sont ajoutées ensuite.
@@ -269,6 +283,7 @@ def create_columns_from_schema(demarche_schema, demarche_number=None):
         {"id": "date_expiration", "type": "DateTime"},
         {"id": "date_suppression_par_usager", "type": "DateTime"},
         _labeled_column(DELETED_COLUMN_ID, "Bool", "Dossiers supprimés DN"),
+        _labeled_column(DELETION_STATE_COLUMN_ID, "Text", "État de suppression"),
         _labeled_column(DELETION_DATE_COLUMN_ID, "DateTime", "Date de suppression"),
         _labeled_column(DELETION_REASON_COLUMN_ID, "Text", "Raison de suppression"),
         {"id": "date_derniere_modification", "type": "DateTime"},

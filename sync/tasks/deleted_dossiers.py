@@ -2,20 +2,33 @@
 """
 Détection des dossiers supprimés de Démarches Simplifiées, via le champ
 `deletedDossiers` de l'API DN. Interroge l'API directement (plus de comparaison
-par absence) et met à jour les colonnes dossiers_supprimes_DN, date_suppression
-et raison_suppression dans Grist.
+par absence) et met à jour les colonnes dossiers_supprimes_DN, etat_suppression,
+date_suppression et raison_suppression dans Grist.
 
 Ces colonnes sont créées avec la table dossiers (`grist.tables`) : la tâche ne
-fait que les remplir.
+fait que les remplir. L'écriture des dossiers les vide quand DN renvoie à nouveau
+un dossier, donc quand il est restauré depuis la corbeille.
 """
+
+from datetime import datetime, timedelta
 
 from dn.client import get_deleted_dossiers
 from grist.tables import (
     DELETED_COLUMN_ID,
     DELETION_DATE_COLUMN_ID,
     DELETION_REASON_COLUMN_ID,
+    DELETION_STATE_COLUMN_ID,
+    DELETION_STATE_DEFINITIVE,
+    DELETION_STATE_TRASH,
 )
+from sync.incremental import ISO_DATE_FORMAT
 from utils.log import log
+
+# DN purge un dossier en construction après deux semaines de corbeille, mais date
+# sa suppression définitive du jour de mise à la corbeille : sans ce recul, une
+# synchronisation incrémentale ne verrait pas la purge. La marge au-delà des deux
+# semaines couvre un retard de la purge chez DN.
+DEFINITIVE_DELETION_LOOKBACK = timedelta(days=30)
 
 
 def check_deleted_dossiers(client, table_id, demarche_number, deleted_since=None):
@@ -38,7 +51,7 @@ def check_deleted_dossiers(client, table_id, demarche_number, deleted_since=None
     )
 
     deleted_dossiers = get_deleted_dossiers(
-        demarche_number, deleted_since=deleted_since
+        demarche_number, deleted_since=_with_lookback(deleted_since)
     )
     log(f"  Dossiers supprimés côté DN : {len(deleted_dossiers)}")
 
@@ -64,8 +77,18 @@ def check_deleted_dossiers(client, table_id, demarche_number, deleted_since=None
 # --- Helpers privés (module) ---
 
 
+def _with_lookback(deleted_since: str | None) -> str | None:
+    """Date à demander à DN pour voir les purges survenues depuis `deleted_since`."""
+    if not deleted_since:
+        return None
+
+    since = datetime.strptime(deleted_since, ISO_DATE_FORMAT)
+
+    return (since - DEFINITIVE_DELETION_LOOKBACK).strftime(ISO_DATE_FORMAT)
+
+
 def _mark_deleted_in_grist(client, table_id, grist_dict, deleted_dossiers):
-    """PATCH en batch les records à marquer comme supprimés, avec date et raison."""
+    """PATCH en batch les records à marquer comme supprimés, avec état, date et raison."""
     records = []
     for d in deleted_dossiers:
         num_str = str(d["number"])
@@ -76,6 +99,11 @@ def _mark_deleted_in_grist(client, table_id, grist_dict, deleted_dossiers):
                 "id": grist_dict[num_str],
                 "fields": {
                     DELETED_COLUMN_ID: True,
+                    DELETION_STATE_COLUMN_ID: (
+                        DELETION_STATE_DEFINITIVE
+                        if d["definitive"]
+                        else DELETION_STATE_TRASH
+                    ),
                     DELETION_DATE_COLUMN_ID: d.get("dateSupression"),
                     DELETION_REASON_COLUMN_ID: d.get("reason"),
                 },

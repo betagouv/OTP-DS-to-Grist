@@ -189,16 +189,20 @@ dossiers: {n:'Dossiers', t:P+'dossiers · clé : dossier_number', g:[
   ['date_derniere_modification_annotations','DateTime','Dernière modification des annotations privées'],
   ['date_derniere_correction_en_attente','DateTime','Dernière demande de correction encore en attente'],
   ['date_accuse_lecture','DateTime','dateAccuseLectureAgreement de DN'],
+  ['date_passage_en_construction','DateTime','Passage en construction (datePassageEnConstruction)'],
+  ['date_passage_en_instruction','DateTime','Passage en instruction (datePassageEnInstruction)'],
   ['date_expiration','DateTime','Expiration du dossier (dateExpiration)'],
   ['date_traitement','DateTime','Décision : acceptation, refus ou classement sans suite']]],
  ['Décision et correction', [
   ['correction_instructeur','Text','E-mail de l’instructeur ayant demandé la dernière correction'],
   ['motivation','Text','Créée, mais le code actuel ne la remplit pas']]],
- ['Suppression (colonnes ajoutées par la tâche dédiée)', [
-  ['dossiers_supprimes_DN','Bool','Vrai si le dossier figure dans les dossiers supprimés de DN'],
+ ['Suppression (vidées si le dossier est restauré)', [
+  ['dossiers_supprimes_DN','Bool','Vrai si le dossier est à la corbeille ou supprimé définitivement dans DN'],
+  ['etat_suppression','Text','« À la corbeille » ou « Supprimé définitivement », vide sinon'],
   ['date_suppression','DateTime','Date de suppression renvoyée par DN (dateSupression)'],
-  ['raison_suppression','Text','Raison de suppression renvoyée par DN']]]],
- note:'Lus dans DN mais sans colonne, donc non écrits : date_passage_en_construction, date_passage_en_instruction, date_suppression_par_usager.'},
+  ['raison_suppression','Text','Raison de suppression renvoyée par DN'],
+  ['date_suppression_par_usager','DateTime','Mise à la corbeille par l’usager d’un dossier terminé, qui reste visible de l’administration']]]],
+ note:'Un dossier supprimé dans DN garde ses lignes dans toutes les tables : seules les colonnes de suppression changent.'},
 
 dem_pm: {n:'Demandeurs, personne morale', t:P+'demandeurs · clé : dossier_number · colonnes par défaut', g:[
  ['Métadonnées', [
