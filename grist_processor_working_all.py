@@ -971,7 +971,7 @@ def process_demarche_for_grist_optimized(
                     "%d/%m/%Y à %H:%M:%S"
                 )
                 log(
-                    f"Aucun dossier modifié ou ajouté depuis la dernière sync ({cursor_fr}) — Grist déjà à jour"
+                    f"Aucun dossier modifié ou ajouté depuis la dernière sync ({cursor_fr})"
                 )
             else:
                 log("Aucun dossier ne correspond aux critères de filtrage")

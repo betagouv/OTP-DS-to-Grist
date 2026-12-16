@@ -11,8 +11,11 @@ un dossier, donc quand il est restauré depuis la corbeille.
 """
 
 from datetime import datetime, timedelta
+from typing import Any
 
 from dn.client import get_deleted_dossiers
+from grist.client import GristClient, GristReadError
+from grist.formatter import normalize_dossier_number
 from grist.tables import (
     DELETED_COLUMN_ID,
     DELETION_DATE_COLUMN_ID,
@@ -44,6 +47,8 @@ def check_deleted_dossiers(client, table_id, demarche_number, deleted_since=None
 
     Returns:
         dict: {"ds_deleted_total": int, "newly_marked": int, "deleted_numbers": list[int]}
+        `newly_marked` ne compte que les dossiers dont l'état change dans Grist :
+        DN renvoie la corbeille entière à chaque synchronisation.
     """
     log("\n--- Vérification des dossiers supprimés (API DN) ---")
     log(
@@ -60,9 +65,9 @@ def check_deleted_dossiers(client, table_id, demarche_number, deleted_since=None
         log("--- Fin vérification dossiers supprimés ---\n")
         return {"ds_deleted_total": 0, "newly_marked": 0}
 
-    grist_dict = client.get_existing_dossier_numbers(table_id)
+    existing_records = _existing_records(client, table_id)
     newly_marked = _mark_deleted_in_grist(
-        client, table_id, grist_dict, deleted_dossiers
+        client, table_id, existing_records, deleted_dossiers
     )
 
     log("--- Fin vérification dossiers supprimés ---\n")
@@ -87,28 +92,35 @@ def _with_lookback(deleted_since: str | None) -> str | None:
     return (since - DEFINITIVE_DELETION_LOOKBACK).strftime(ISO_DATE_FORMAT)
 
 
-def _mark_deleted_in_grist(client, table_id, grist_dict, deleted_dossiers):
-    """PATCH en batch les records à marquer comme supprimés, avec état, date et raison."""
+def _existing_records(client: GristClient, table_id: str) -> dict[str, dict[str, Any]]:
+    """Lignes de la table dossiers, par numéro de dossier."""
+    response = client.get_records(table_id)
+    if response.status_code != 200:
+        raise GristReadError(table_id, response)
+
+    return {
+        number: record
+        for record in response.json().get("records", [])
+        if (number := normalize_dossier_number(record["fields"].get("dossier_number")))
+    }
+
+
+def _mark_deleted_in_grist(
+    client: GristClient,
+    table_id: str,
+    existing_records: dict[str, dict[str, Any]],
+    deleted_dossiers: list[dict[str, Any]],
+) -> int:
+    """PATCH en batch les records à marquer comme supprimés, avec état, date et
+    raison ; ceux déjà marqués à l'identique ne sont ni réécrits ni comptés."""
     records = []
-    for d in deleted_dossiers:
-        num_str = str(d["number"])
-        if num_str not in grist_dict:
+    for dossier in deleted_dossiers:
+        record = existing_records.get(str(dossier["number"]))
+        if record is None:
             continue
-        records.append(
-            {
-                "id": grist_dict[num_str],
-                "fields": {
-                    DELETED_COLUMN_ID: True,
-                    DELETION_STATE_COLUMN_ID: (
-                        DELETION_STATE_DEFINITIVE
-                        if d["definitive"]
-                        else DELETION_STATE_TRASH
-                    ),
-                    DELETION_DATE_COLUMN_ID: d.get("dateSupression"),
-                    DELETION_REASON_COLUMN_ID: d.get("reason"),
-                },
-            }
-        )
+        fields = _deletion_fields(dossier)
+        if not _is_already_marked(record["fields"], fields):
+            records.append({"id": record["id"], "fields": fields})
 
     if not records:
         return 0
@@ -125,3 +137,36 @@ def _mark_deleted_in_grist(client, table_id, grist_dict, deleted_dossiers):
         f"PATCH Grist en échec ({len(records)} dossiers à marquer supprimés) : "
         f"{response.status_code} - {response.text}"
     )
+
+
+def _deletion_fields(dossier: dict[str, Any]) -> dict[str, Any]:
+    """Colonnes de suppression d'un dossier supprimé renvoyé par DN."""
+    return {
+        DELETED_COLUMN_ID: True,
+        DELETION_STATE_COLUMN_ID: (
+            DELETION_STATE_DEFINITIVE if dossier["definitive"] else DELETION_STATE_TRASH
+        ),
+        DELETION_DATE_COLUMN_ID: dossier.get("dateSupression"),
+        DELETION_REASON_COLUMN_ID: dossier.get("reason"),
+    }
+
+
+def _is_already_marked(current: dict[str, Any], expected: dict[str, Any]) -> bool:
+    """Vrai si la ligne Grist porte déjà les valeurs de suppression attendues."""
+    return all(
+        _to_timestamp(current.get(column_id)) == _to_timestamp(value)
+        if column_id == DELETION_DATE_COLUMN_ID
+        else (current.get(column_id) or None) == (value or None)
+        for column_id, value in expected.items()
+    )
+
+
+def _to_timestamp(value: Any) -> Any:
+    """Date en secondes depuis epoch, forme sous laquelle Grist la renvoie (DN
+    l'envoie en ISO 8601) ; une valeur illisible est rendue telle quelle."""
+    if isinstance(value, (int, float)):
+        return int(value)
+    try:
+        return int(datetime.fromisoformat(value).timestamp())
+    except (TypeError, ValueError):
+        return value
