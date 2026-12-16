@@ -2115,6 +2115,30 @@ class TestWidgetAuth:
 
         assert response.status_code == 400
 
+    def test_config_get_unexpected_error_is_generic(self, client, monkeypatch):
+        """Erreur inattendue au chargement : 500 avec message générique, sans le détail de l'exception."""
+        calls = {"n": 0}
+
+        def load_then_explode(grist_user_id, grist_doc_id):
+            # 1er appel : le hook d'authentification ; 2e : la route elle-même
+            calls["n"] += 1
+            if calls["n"] > 1:
+                raise RuntimeError("connexion perdue: détail interne")
+            return []
+
+        monkeypatch.setattr("app.config_manager.load_config", load_then_explode)
+        client.identity = {"userId": "u", "docId": "d", "readOnly": False}
+
+        response = client.get(
+            "/api/config?grist_base_url=https://grist.example.com/api"
+        )
+
+        assert response.status_code == 500
+        data = response.get_json()
+        assert data["success"] is False
+        assert data["message"] == "Une erreur interne est survenue."
+        assert "connexion perdue" not in response.get_data(as_text=True)
+
     def test_config_load_failure_is_rejected(self, client, monkeypatch):
         """Le contrôle d'appartenance exige le chargement : une erreur le fait échouer."""
 

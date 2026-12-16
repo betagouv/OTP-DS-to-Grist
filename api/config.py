@@ -87,7 +87,10 @@ def get_config():
 
         return jsonify({"configs": configs})
     except Exception as e:
-        return jsonify({"success": False, "message": str(e)}), 500
+        log_error(f"Erreur lors de la récupération des configurations: {e}")
+        return jsonify(
+            {"success": False, "message": "Une erreur interne est survenue."}
+        ), 500
 
 
 @config_routes.delete("")
