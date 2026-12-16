@@ -71,6 +71,10 @@ shell = "python3 -c \"import secrets; print('FLASK_SECRET_KEY=' + secrets.token_
 help = "Génère une clé secrète de cryptage"
 shell = "python3 -c \"import secrets, base64; print('ENCRYPTION_KEY=' + base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())\""
 
+[tool.poe.tasks.reencrypt]
+help = "Rechiffre les secrets des configs d'une instance (ENCRYPTION_KEY_OLD/NEW requis, voir tools/README.md) : poe reencrypt --app test [--dry-run|--verify-new]"
+cmd = "python -m tools.reencrypt_cli"
+
 [tool.poe.tasks.inspect]
 help = "Croise base et logs pour dépanner une instance : poe inspect --ip|--config|--demarche … [--app prod]"
 cmd = "python -m tools.inspect_cli"
