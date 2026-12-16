@@ -153,7 +153,7 @@ describe('DN form section', () => {
 
     await wrapper.setProps({ existingConfig: { has_ds_token: true } })
 
-    const passwordInput = wrapper.find('input[type="password"]')
+    const passwordInput = wrapper.find('[data-test-id="dn-token"]')
     expect(passwordInput.attributes('placeholder')).toMatch(/\*{3,}/)
   })
 
@@ -165,7 +165,7 @@ describe('DN form section', () => {
 
     await wrapper.setProps({ existingConfig: { demarche_number: DEMARCHE_NUMBER, has_ds_token: false } })
 
-    const passwordInput = wrapper.find('input[type="password"]')
+    const passwordInput = wrapper.find('[data-test-id="dn-token"]')
     expect(passwordInput.attributes('placeholder')).toBe('Saisissez votre clé Démarche Numérique')
   })
 
