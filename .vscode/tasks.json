@@ -43,7 +43,7 @@
     {
       "label": "🚀 App (live)",
       "type": "shell",
-      "command": "if curl -sf http://localhost:5000/ >/dev/null 2>&1; then echo '✅ App déjà démarrée (port 5000)'; else exec poetry run python app.py; fi",
+      "command": "if curl -sf http://localhost:5000/ >/dev/null 2>&1; then echo '✅ App déjà démarrée (port 5000)'; else exec poetry run poe dev; fi",
       "options": {
         "cwd": "${workspaceFolder}"
       },
