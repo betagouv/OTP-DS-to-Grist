@@ -9,6 +9,7 @@ import requests
 
 import app as app_module
 from app import sync_manager
+from configuration.config_manager import ConfigManager
 from configuration.exceptions import ConfigIncompleteError, ConfigNotFoundError
 from dn.exceptions import DemarcheNoAccessError, DnUnavailableError
 from grist.client import GristClient

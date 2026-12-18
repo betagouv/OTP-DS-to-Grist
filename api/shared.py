@@ -17,7 +17,7 @@ from sync.scheduled_sync import scheduler
 from sync.sequencer import sequencer
 from sync.sync_manager import SyncManager
 from utils.constants import DATABASE_URL
-from utils.log import log_error
+from utils.log import full_message_of, log_error
 
 __all__ = [
     "config_manager",
@@ -50,5 +50,5 @@ def mark_configs_used(otp_config_ids: Iterable[int]) -> None:
         config_usage.mark_used(client_ip, otp_config_ids)
     except Exception as e:
         log_error(
-            f"Utilisation des configurations non enregistrée pour l'IP {client_ip} : {e}"
+            f"Utilisation des configurations non enregistrée pour l'IP {client_ip} : {full_message_of(e)}"
         )

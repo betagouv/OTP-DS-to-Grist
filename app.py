@@ -45,7 +45,6 @@ from security.ip_blocklist import (
 from security.ip_blocklist_store import IpBlocklistStore
 from security.widget_auth import authorize_request
 from sync.scheduled_sync import register_daily_sync_job
-from sync.exceptions import SyncSeriesAlreadyRunningError
 from sync.live_tracking import init_live_tracking
 from utils.log import full_message_of, log, log_error
 from utils.constants import (
@@ -262,24 +261,6 @@ app.jinja_env.globals["vite_asset"] = vite_asset
 
 # Cycle de vie du scheduler
 
-def _mark_configs_used(otp_config_ids: Iterable[int]) -> None:
-    """
-    Note que le client de la requête en cours utilise ces configurations.
-
-    Sans IP exploitable, rien n'est noté. Un échec est journalisé sans faire
-    échouer la route : la trace sert l'exploitation, pas l'utilisateur.
-    """
-    client_ip = resolve_client_ip(request.headers)
-
-    if client_ip is None:
-        return
-
-    try:
-        config_usage.mark_used(client_ip, otp_config_ids)
-    except Exception as e:
-        log_error(
-            f"Utilisation des configurations non enregistrée pour l'IP {client_ip} : {full_message_of(e)}"
-        )
 def _shutdown_background_tasks() -> None:
     """
     Arrêt à la sortie du process : le scheduler d'abord, pour qu'aucun job

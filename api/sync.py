@@ -9,16 +9,14 @@ from sqlalchemy import func, select
 
 from api.shared import config_manager, mark_configs_used, sync_manager
 from api.responses import missing_config_response
-from configuration.config_manager import ConfigNotFoundError
+from configuration.exceptions import ConfigNotFoundError
 from database.models import SyncLog
 from database.session import SessionLocal
 from security.widget_auth import request_authorized_config
-from sync.sync_manager import (
-    SyncSeriesAlreadyRunningError,
-    missing_sync_fields,
-)
+from sync.exceptions import SyncSeriesAlreadyRunningError
+from sync.sync_manager import missing_sync_fields
 from utils.formatter import to_local_iso
-from utils.log import log_error
+from utils.log import full_message_of, log_error
 
 sync_routes = Blueprint("sync", __name__, url_prefix="/api/sync")
 
@@ -77,7 +75,7 @@ def latest_by_document():
     except Exception as e:
         log_error(
             "Erreur lors de la lecture des dernières synchronisations du document"
-            f" {grist_doc_id}: {e}"
+            f" {grist_doc_id}: {full_message_of(e)}"
         )
 
         return jsonify({"success": False, "message": "Erreur interne du serveur"}), 500
@@ -142,7 +140,7 @@ def latest_by_demarche():
 
     except Exception as e:
         log_error(
-            f"Erreur lors de la lecture des dernières synchronisations par démarche: {e}"
+            f"Erreur lors de la lecture des dernières synchronisations par démarche: {full_message_of(e)}"
         )
         return jsonify({"success": False, "message": "Erreur interne du serveur"}), 500
     finally:
@@ -201,7 +199,7 @@ def start_sync():
     except ConfigNotFoundError:
         raise
     except Exception as e:
-        log_error(f"Erreur lors du démarrage de la synchronisation: {e}")
+        log_error(f"Erreur lors du démarrage de la synchronisation: {full_message_of(e)}")
         return jsonify({"success": False, "message": "Erreur interne du serveur"}), 500
 
 
@@ -259,6 +257,6 @@ def start_sync_all():
         ), 409
     except Exception as e:
         log_error(
-            f"Erreur lors du démarrage de la synchronisation de toutes les démarches: {e}"
+            f"Erreur lors du démarrage de la synchronisation de toutes les démarches: {full_message_of(e)}"
         )
         return jsonify({"success": False, "message": "Erreur interne du serveur"}), 500

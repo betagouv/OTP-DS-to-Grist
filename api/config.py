@@ -14,33 +14,24 @@ from api.responses import (
     error_response,
     missing_config_response,
 )
-from configuration.config_manager import (
-    ConfigIncompleteError,
-    ConfigManager,
-    ConfigNotFoundError,
-)
+from configuration.config_manager import ConfigManager
+from configuration.exceptions import ConfigIncompleteError, ConfigNotFoundError
 from database.models import OtpConfiguration, UserSchedule
 from database.session import SessionLocal
-from dn.client import (
-    DemarcheAccessError,
-    DnUnavailableError,
-    get_groups,
-    require_demarche_access,
-)
+from dn.client import get_groups, require_demarche_access
+from dn.exceptions import DemarcheAccessError, DnUnavailableError
 from sync.scheduled_sync import DAILY_SYNC_JOB_ID
-from grist.base_url import (
+from grist.exceptions import (
     GristBaseUrlImmutableError,
     GristBaseUrlNotAllowedError,
-)
-from grist.service_account import (
+    GristKeyAccessError,
     ServiceAccountsNotEnabledError,
-    check_grist_key,
-    resolve_grist_api_key,
 )
-from grist.utils import GristKeyAccessError, key_access_level
+from grist.service_account import check_grist_key, resolve_grist_api_key
+from grist.utils import key_access_level
 from security.widget_auth import request_authorized_config
 from utils.constants import GRIST_KEY_ACCESS_CACHE_TTL_SECONDS
-from utils.log import log, log_error
+from utils.log import full_message_of, log, log_error
 
 config_routes = Blueprint("config", __name__, url_prefix="/api/config")
 
@@ -87,7 +78,7 @@ def get_config():
 
         return jsonify({"configs": configs})
     except Exception as e:
-        log_error(f"Erreur lors de la récupération des configurations: {e}")
+        log_error(f"Erreur lors de la récupération des configurations: {full_message_of(e)}")
         return jsonify(
             {"success": False, "message": "Une erreur interne est survenue."}
         ), 500
@@ -123,7 +114,7 @@ def delete_config():
     except Exception as e:
         db.rollback()
         log_error(
-            f"Erreur lors de la suppression de la configuration {requested_config_id}: {e}"
+            f"Erreur lors de la suppression de la configuration {requested_config_id}: {full_message_of(e)}"
         )
         return jsonify(
             {"success": False, "message": "Erreur interne lors de la suppression"}
@@ -222,7 +213,7 @@ def save_config():
     except ConfigNotFoundError:
         raise
     except Exception as e:
-        log_error(f"Erreur lors de la sauvegarde: {e}")
+        log_error(f"Erreur lors de la sauvegarde: {full_message_of(e)}")
         return jsonify(
             {"success": False, "message": "Erreur interne lors de la sauvegarde."}
         ), 500
@@ -269,7 +260,7 @@ def get_schedule():
 
     except Exception as e:
         db.rollback()
-        log_error(f"Erreur dans get_schedule: {e}")
+        log_error(f"Erreur dans get_schedule: {full_message_of(e)}")
         return jsonify(
             {"success": False, "message": "Une erreur interne est survenue."}
         ), 500
@@ -312,7 +303,7 @@ def delete_schedule():
 
     except Exception as e:
         db.rollback()
-        log_error(f"Erreur dans delete_schedule: {e}")
+        log_error(f"Erreur dans delete_schedule: {full_message_of(e)}")
         return jsonify(
             {"success": False, "message": "Une erreur interne est survenue."}
         ), 500
@@ -363,7 +354,7 @@ def enable_schedule():
 
     except Exception as e:
         db.rollback()
-        log_error(f"Erreur dans enable_schedule: {e}")
+        log_error(f"Erreur dans enable_schedule: {full_message_of(e)}")
         return jsonify(
             {"success": False, "message": "Une erreur interne est survenue."}
         ), 500
@@ -447,7 +438,7 @@ def list_groups():
         return jsonify(groups)
 
     except Exception as e:
-        log_error(f"Erreur lors de la récupération des groupes : {e}")
+        log_error(f"Erreur lors de la récupération des groupes : {full_message_of(e)}")
         return error_response(
             "Erreur lors de la récupération des groupes", 400
         )
