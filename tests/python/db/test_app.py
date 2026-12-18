@@ -29,7 +29,7 @@ def _add_config(db_session) -> int:
 
 
 class TestApiSyncLogLatestByDemarche:
-    """GET /api/sync-log/latest-by-demarche : requête sur la table sync_logs réelle"""
+    """GET /api/sync/latest/by-demarche : requête sur la table sync_logs réelle"""
 
     def _latest_syncs(self, app_module, monkeypatch, otp_config_ids):
         monkeypatch.setattr(
@@ -40,9 +40,11 @@ class TestApiSyncLogLatestByDemarche:
                 for otp_config_id in otp_config_ids
             ],
         )
-        with app_module.app.test_request_context("/api/sync-log/latest-by-demarche"):
+        from api.sync import latest_by_demarche
+
+        with app_module.app.test_request_context("/api/sync/latest/by-demarche"):
             g.widget_identity = {"userId": "userA", "docId": "docA"}
-            response = app_module.api_sync_log_latest_by_demarche()
+            response = latest_by_demarche()
 
         return {
             sync["otp_config_id"]: sync for sync in json.loads(response.data)["syncs"]
@@ -141,3 +143,106 @@ class TestApiSyncLogLatestByDemarche:
         self, app_module, monkeypatch, db_session
     ):
         assert self._latest_syncs(app_module, monkeypatch, []) == {}
+
+
+class TestApiSyncLatestByDocument:
+    """GET /api/sync/latest/by-document : dernière synchro de chaque démarche du
+    document, requête sur la table sync_logs réelle, sans configuration sauvegardée."""
+
+    def _latest_by_document(self, app_module):
+        from api.sync import latest_by_document
+
+        with app_module.app.test_request_context("/api/sync/latest/by-document"):
+            g.widget_identity = {"userId": "userA", "docId": "docA"}
+            response = latest_by_document()
+
+        return json.loads(response.data)["syncs"]
+
+    def test_returns_the_latest_sync_of_each_demarche_of_the_document(
+        self, app_module, db_session
+    ):
+        db_session.add_all(
+            [
+                SyncLog(
+                    grist_doc_id="docA",
+                    grist_user_id="userA",
+                    demarche_number="111",
+                    status="error",
+                    auto=True,
+                ),
+                SyncLog(
+                    grist_doc_id="docA",
+                    grist_user_id="userA",
+                    demarche_number="111",
+                    status="success",
+                    auto=False,
+                    success_count=14,
+                    error_count=0,
+                    message="Synchronisation terminée",
+                    timestamp=datetime(2026, 11, 2, 13, 41, tzinfo=timezone.utc),
+                ),
+                # Synchro d'un autre utilisateur du même document, sans config
+                SyncLog(
+                    grist_doc_id="docA",
+                    grist_user_id="userB",
+                    demarche_number="222",
+                    status="success",
+                    auto=True,
+                ),
+                # Synchro d'un autre document : ignorée
+                SyncLog(
+                    grist_doc_id="docB",
+                    grist_user_id="userA",
+                    demarche_number="999",
+                    status="success",
+                ),
+            ]
+        )
+        db_session.commit()
+
+        syncs = self._latest_by_document(app_module)
+
+        assert [sync["demarche_number"] for sync in syncs] == ["111", "222"]
+        assert syncs[0] == {
+            "demarche_number": "111",
+            "timestamp": "2026-11-02T14:41:00",
+            "status": "success",
+            "success_count": 14,
+            "error_count": 0,
+            "message": "Synchronisation terminée",
+            "auto": False,
+        }
+        assert syncs[1]["status"] == "success"
+        assert syncs[1]["auto"] is True
+
+    def test_ignores_syncs_of_other_documents(self, app_module, db_session):
+        db_session.add(
+            SyncLog(
+                grist_doc_id="docB",
+                grist_user_id="userA",
+                demarche_number="999",
+                status="success",
+            )
+        )
+        db_session.commit()
+
+        assert self._latest_by_document(app_module) == []
+
+    def test_returns_paris_time_of_sync_finished_after_midnight(
+        self, app_module, db_session
+    ):
+        # Synchro finie à 00:00:10 (Paris) : 23:00:10 UTC la veille
+        db_session.add(
+            SyncLog(
+                grist_doc_id="docA",
+                grist_user_id="userA",
+                demarche_number="111",
+                status="success",
+                timestamp=datetime(2026, 11, 17, 23, 0, 10, tzinfo=timezone.utc),
+            )
+        )
+        db_session.commit()
+
+        syncs = self._latest_by_document(app_module)
+
+        assert syncs[0]["timestamp"] == "2026-11-18T00:00:10"

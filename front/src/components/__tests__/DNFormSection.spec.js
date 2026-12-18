@@ -55,8 +55,8 @@ const mockFetchRoutes = ({ schedule = { success: true, enabled: false }, groups 
   const respond = (data) => Promise.resolve({ ok: true, json: () => Promise.resolve(data) })
 
   globalThis.fetch = vi.fn((url) => {
-    if (String(url).includes('/api/schedule')) return respond(schedule)
-    if (String(url).includes('/api/groups')) return respond(groups)
+    if (String(url).includes('/schedule')) return respond(schedule)
+    if (String(url).includes('/api/config/groups')) return respond(groups)
 
     return respond({ success: true })
   })
@@ -83,7 +83,7 @@ describe('DN form section', () => {
     await numberInput.setValue('mauvais-numéro')
     await flushPromises()
 
-    expect(mockFetch).toHaveBeenCalledWith('/api/test-connection', {
+    expect(mockFetch).toHaveBeenCalledWith('/api/config/test', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -119,7 +119,7 @@ describe('DN form section', () => {
     await numberInput.setValue('bon-numéro')
     await flushPromises()
 
-    expect(mockFetch).toHaveBeenCalledWith('/api/test-connection', {
+    expect(mockFetch).toHaveBeenCalledWith('/api/config/test', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -226,7 +226,7 @@ describe('DN form section', () => {
     await numberInput.setValue('12345')
     await flushPromises()
 
-    expect(mockFetch).toHaveBeenCalledWith('/api/test-connection?otp_config_id=42', {
+    expect(mockFetch).toHaveBeenCalledWith('/api/config/test?otp_config_id=42', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -256,7 +256,7 @@ describe('DN form section', () => {
     await flushPromises()
 
     const testConnectionCall = mockFetch.mock.calls.find(
-      ([url]) => String(url).includes('/api/test-connection')
+      ([url]) => String(url).includes('/api/config/test')
     )
     const callBody = JSON.parse(testConnectionCall[1].body)
     expect(callBody.api_token).toBe('explicit-token')
@@ -305,7 +305,7 @@ describe('DN form section', () => {
 
     await flushPromises()
 
-    expect(mockFetch).toHaveBeenCalledWith('/api/test-connection?otp_config_id=42', {
+    expect(mockFetch).toHaveBeenCalledWith('/api/config/test?otp_config_id=42', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1015,10 +1015,10 @@ describe('Auto-sync toggle', () => {
     await flushPromises()
 
     const scheduleCall = globalThis.fetch.mock.calls.find(
-      ([url]) => String(url).includes('/api/schedule')
+      ([url]) => String(url).includes('/api/config/schedule')
     )
     expect(scheduleCall).toBeTruthy()
-    expect(scheduleCall[0]).toBe('/api/schedule?otp_config_id=42')
+    expect(scheduleCall[0]).toBe('/api/config/schedule?otp_config_id=42')
 
     const checkbox = autoSyncInput(wrapper)
     expect(checkbox.element.checked).toBe(true)
@@ -1038,7 +1038,7 @@ describe('Auto-sync toggle', () => {
     await toggleAutoSync(wrapper, true)
 
     const scheduleCalls = globalThis.fetch.mock.calls.filter(
-      ([url]) => String(url).includes('/api/schedule')
+      ([url]) => String(url).includes('/api/config/schedule')
     )
     expect(scheduleCalls).toHaveLength(1) // uniquement le GET de chargement
     expect(scheduleCalls[0][1]).toBeUndefined()
@@ -1061,7 +1061,7 @@ describe('Auto-sync toggle', () => {
     await toggleAutoSync(wrapper, false)
 
     const scheduleCalls = globalThis.fetch.mock.calls.filter(
-      ([url]) => String(url).includes('/api/schedule')
+      ([url]) => String(url).includes('/api/config/schedule')
     )
     expect(scheduleCalls).toHaveLength(1)
     expect(wrapper.vm.getData().auto_sync_enabled).toBe(false)
@@ -1317,7 +1317,7 @@ describe('Schedule refresh on reload', () => {
     expect(wrapper.vm.isDirty).toBe(true)
 
     const scheduleCalls = () => globalThis.fetch.mock.calls.filter(
-      ([url]) => String(url).includes('/api/schedule')
+      ([url]) => String(url).includes('/api/config/schedule')
     )
     const callsBefore = scheduleCalls().length
 

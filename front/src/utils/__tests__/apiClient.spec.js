@@ -59,7 +59,7 @@ describe('apiFetch', () => {
       }
     }
 
-    await apiFetch('/api/test-connection', { method: 'POST' })
+    await apiFetch('/api/config/test', { method: 'POST' })
 
     const [, init] = global.fetch.mock.calls[0]
     expect(new Headers(init.headers).get('X-Grist-Base-Url')).toBe('http://x/api')
@@ -76,7 +76,7 @@ describe('apiFetch', () => {
     })
     global.grist = { ready: vi.fn(), docApi: { getAccessToken } }
 
-    const response = await apiFetch('/api/start-sync', { method: 'POST' })
+    const response = await apiFetch('/api/sync', { method: 'POST' })
 
     expect(response.status).toBe(200)
     expect(global.fetch).toHaveBeenCalledTimes(2)
