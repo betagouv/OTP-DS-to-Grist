@@ -3,11 +3,13 @@ from unittest.mock import MagicMock
 import pytest
 import requests
 
-from grist.base_url import GristBaseUrlNotAllowedError
-from grist.utils import (
+from grist.exceptions import (
+    GristBaseUrlNotAllowedError,
     GristKeyInsufficientAccessError,
     GristKeyNoAccessError,
     GristUnavailableError,
+)
+from grist.utils import (
     normalize_column_name,
     require_owner_access,
 )

@@ -31,30 +31,27 @@ from api.responses import (
     error_response,
     missing_config_response,
 )
-from configuration.config_manager import (
-    ConfigIncompleteError,
-    ConfigManager,
-    ConfigNotFoundError,
-)
+from configuration.config_manager import ConfigManager
+from configuration.exceptions import ConfigIncompleteError, ConfigNotFoundError
 from configuration.config_usage import ConfigUsage
 from database.models import OtpConfiguration, SyncLog, UserSchedule
 from database.session import SessionLocal
 from dn.client import (
-    DemarcheAccessError,
-    DnUnavailableError,
     get_groups,
     require_demarche_access,
 )
-from grist.base_url import (
+from dn.exceptions import DemarcheAccessError, DnUnavailableError
+from grist.exceptions import (
     GristBaseUrlImmutableError,
-    GristBaseUrlNotAllowedError
+    GristBaseUrlNotAllowedError,
+    GristKeyAccessError,
+    ServiceAccountsNotEnabledError,
 )
 from grist.service_account import (
-    ServiceAccountsNotEnabledError,
     check_grist_key,
     resolve_grist_api_key,
 )
-from grist.utils import GristKeyAccessError, key_access_level
+from grist.utils import key_access_level
 from security.ip_blocklist import (
     is_whitelisted,
     parse_whitelist,
@@ -70,15 +67,15 @@ from sync.scheduled_sync import (
     register_daily_sync_job,
     scheduler,
 )
+from sync.exceptions import SyncSeriesAlreadyRunningError
 from sync.live_tracking import init_live_tracking, socketio
 from sync.sequencer import sequencer
 from sync.sync_manager import (
     SyncManager,
-    SyncSeriesAlreadyRunningError,
     missing_sync_fields,
 )
 from utils.formatter import to_local_iso
-from utils.log import log, log_error
+from utils.log import full_message_of, log, log_error
 from utils.constants import (
     CHANGELOG_PATH,
     GITHUB_CHANGELOG_BASE_URL,
@@ -150,7 +147,7 @@ def check_banned_ip() -> tuple[Response, int] | None:
         # Sans la base, l'IP ne peut être ni refusée ni autorisée
         log_error(
             f"Vérification du bannissement impossible pour l'IP {client_ip} : "
-            f"base de données en défaut ({e})"
+            f"base de données en défaut ({full_message_of(e)})"
         )
         abort(500)
 
@@ -215,7 +212,7 @@ def check_and_count_ip(response: Response) -> Response:
             # fois par Flask : la réponse 500 est donc renvoyée directement
             log_error(
                 f"Bannissement de l'IP {client_ip} non enregistré : "
-                f"base de données en défaut ({e})"
+                f"base de données en défaut ({full_message_of(e)})"
             )
             return _server_error_response()
 
@@ -396,7 +393,7 @@ def api_config():
         except ConfigNotFoundError:
             raise
         except Exception as e:
-            log_error(f"Erreur lors de la sauvegarde: {e}")
+            log_error(f"Erreur lors de la sauvegarde: {full_message_of(e)}")
             return jsonify(
                 {"success": False, "message": "Erreur interne lors de la sauvegarde."}
             ), 500
@@ -432,7 +429,7 @@ def api_delete_config():
     except Exception as e:
         db.rollback()
         log_error(
-            f"Erreur lors de la suppression de la configuration {requested_config_id}: {e}"
+            f"Erreur lors de la suppression de la configuration {requested_config_id}: {full_message_of(e)}"
         )
         return jsonify(
             {"success": False, "message": "Erreur interne lors de la suppression"}
@@ -531,7 +528,8 @@ def api_schedule():
 
     except Exception as e:
         db.rollback()
-        log_error(f"Erreur dans api_schedule: {e}")
+        log_error(f"Erreur dans api_schedule: {full_message_of(e)}")
+
         return jsonify(
             {"success": False, "message": "Une erreur interne est survenue."}
         ), 500
@@ -569,7 +567,8 @@ def api_test_connection():
         except DemarcheAccessError as error:
             if isinstance(error, DnUnavailableError):
                 log_error(
-                    f"Test de l'API Démarche Numérique impossible : {error.__cause__ or error}"
+                    "Test de l'API Démarche Numérique impossible : "
+                    f"{full_message_of(error.__cause__ or error)}"
                 )
             success, message, title = False, str(error), None
         else:
@@ -618,7 +617,8 @@ def api_groups():
         return jsonify(groups)
 
     except Exception as e:
-        log_error(f"Erreur lors de la récupération des groupes : {e}")
+        log_error(f"Erreur lors de la récupération des groupes : {full_message_of(e)}")
+
         return error_response(
             "Erreur lors de la récupération des groupes", 400
         )
@@ -680,8 +680,9 @@ def api_sync_log_latest_by_demarche():
 
     except Exception as e:
         log_error(
-            f"Erreur lors de la lecture des dernières synchronisations par démarche: {e}"
+            f"Erreur lors de la lecture des dernières synchronisations par démarche: {full_message_of(e)}"
         )
+
         return jsonify({"success": False, "message": "Erreur interne du serveur"}), 500
     finally:
         db.close()
@@ -739,7 +740,8 @@ def api_start_sync():
     except ConfigNotFoundError:
         raise
     except Exception as e:
-        log_error(f"Erreur lors du démarrage de la synchronisation: {e}")
+        log_error(f"Erreur lors du démarrage de la synchronisation: {full_message_of(e)}")
+
         return jsonify({"success": False, "message": "Erreur interne du serveur"}), 500
 
 
@@ -797,8 +799,9 @@ def api_start_sync_all():
         ), 409
     except Exception as e:
         log_error(
-            f"Erreur lors du démarrage de la synchronisation de toutes les démarches: {e}"
+            f"Erreur lors du démarrage de la synchronisation de toutes les démarches: {full_message_of(e)}"
         )
+
         return jsonify({"success": False, "message": "Erreur interne du serveur"}), 500
 
 
@@ -892,7 +895,7 @@ def _mark_configs_used(otp_config_ids: Iterable[int]) -> None:
         config_usage.mark_used(client_ip, otp_config_ids)
     except Exception as e:
         log_error(
-            f"Utilisation des configurations non enregistrée pour l'IP {client_ip} : {e}"
+            f"Utilisation des configurations non enregistrée pour l'IP {client_ip} : {full_message_of(e)}"
         )
 
 

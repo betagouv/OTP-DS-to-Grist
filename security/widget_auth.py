@@ -10,17 +10,21 @@ from typing import Any
 
 from flask import Request, Response, g, jsonify
 
-from configuration.config_manager import ConfigManager, ConfigNotFoundError
-from grist.base_url import GristBaseUrlNotAllowedError
-from grist.utils import (
+from configuration.config_manager import ConfigManager
+from configuration.exceptions import ConfigNotFoundError
+from grist.exceptions import (
+    GristBaseUrlNotAllowedError,
     GristKeyAccessError,
     GristUnavailableError,
-    require_owner_access,
+)
+from grist.utils import require_owner_access
+from security.exceptions import (
+    SecurityValidationError,
+    WidgetTokenInvalidError,
+    WidgetTokenUnavailableError,
 )
 from security.widget_token import (
     BASE_URL_HEADER,
-    WidgetTokenInvalidError,
-    WidgetTokenUnavailableError,
     decode_widget_token_identity,
     extract_widget_token,
     validate_widget_token,
@@ -161,7 +165,7 @@ def _requested_config_id(request: Request) -> int | None:
     """
     data = request.get_json(silent=True) or {}
     if data.get("otp_config_id") is not None:
-        raise ValueError("otp_config_id présent dans le corps")
+        raise SecurityValidationError("otp_config_id présent dans le corps")
 
     raw_id = request.args.get("otp_config_id")
 
@@ -174,9 +178,10 @@ def _requested_config_id(request: Request) -> int | None:
 def _as_int(raw_id: Any) -> int:
     """Entier porté par une source d'identifiant ; ValueError si ce n'en est pas un."""
     if isinstance(raw_id, bool) or not isinstance(raw_id, (int, float, str)):
-        raise ValueError(f"otp_config_id non entier : {raw_id!r}")
+        raise SecurityValidationError(f"otp_config_id non entier : {raw_id!r}")
+
     if isinstance(raw_id, float) and not raw_id.is_integer():
-        raise ValueError(f"otp_config_id non entier : {raw_id!r}")
+        raise SecurityValidationError(f"otp_config_id non entier : {raw_id!r}")
 
     return int(raw_id)
 

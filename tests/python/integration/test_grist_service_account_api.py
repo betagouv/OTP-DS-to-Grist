@@ -16,11 +16,10 @@ import pytest
 import requests
 
 from grist.client import GristClient
+from grist.exceptions import GristKeyAccessError, ServiceAccountsNotEnabledError
 from grist.service_account import (
-    ServiceAccountsNotEnabledError,
     resolve_grist_api_key,
 )
-from grist.utils import GristKeyAccessError
 
 BASE_URL = "https://grist.test"
 DOC_ID = "doc123"

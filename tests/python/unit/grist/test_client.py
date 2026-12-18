@@ -5,17 +5,16 @@ import pytest
 import requests
 
 from grist import base_url
-from grist.base_url import GristBaseUrlNotAllowedError
 from grist.client import (
     GRIST_FALLBACK_429_DELAY,
     GRIST_MAX_429_RETRIES,
     GRIST_MAX_BODY_BYTES,
     GRIST_MAX_RANDOM_DELAY_SECONDS,
     GristClient,
-    GristReadError,
     _split_records_by_size,
     extract_dossier_numbers,
 )
+from grist.exceptions import GristBaseUrlNotAllowedError, GristReadError
 from grist.pages import PARENT_TABLE_COLUMNS
 from utils.rate_limited_session import RateLimitedSession
 
@@ -239,12 +238,11 @@ class TestGetExistingDossierNumbers:
                 self.client.get_existing_dossier_numbers("dossiers")
         assert error.value.table_id == "dossiers"
         assert error.value.status_code == 400
-        assert str(error.value) == (
-            "Grist n'a pas pu lire la table dossiers (400 : [Sandbox] MemoryError)"
-        )
+        assert str(error.value) == "Grist n'a pas pu lire la table dossiers"
+        assert error.value.detail == "400 : [Sandbox] MemoryError"
 
     def test_non_json_error_body_is_truncated(self):
-        """corps d'erreur non JSON -> début du texte dans le message"""
+        """corps d'erreur non JSON -> début du texte tronqué dans le détail (logs serveur)"""
         mock_response = MagicMock()
         mock_response.status_code = 502
         mock_response.json.side_effect = ValueError
@@ -254,7 +252,8 @@ class TestGetExistingDossierNumbers:
         with patch.object(GristClient, "_get_session", return_value=session):
             with pytest.raises(GristReadError) as error:
                 self.client.get_existing_dossier_numbers("dossiers")
-        assert str(error.value).endswith(f"(502 : {'x' * 200})")
+        assert str(error.value) == "Grist n'a pas pu lire la table dossiers"
+        assert error.value.detail == f"502 : {'x' * 200}"
 
     def test_raises_without_doc_id(self):
         """sans doc_id -> ValueError"""
@@ -524,7 +523,7 @@ class TestCreateTable:
 
     def test_column_missing_type_raises(self):
         """colonne sans type -> ValueError qui le dit"""
-        with pytest.raises(ValueError, match="Column missing type"):
+        with pytest.raises(ValueError, match="Colonne sans type"):
             self.client.create_table("t", [{"id": "col1"}])
 
     def test_success_posts(self):

@@ -9,19 +9,22 @@ import requests
 
 import app as app_module
 from app import ConfigManager, sync_manager
-from configuration.config_manager import ConfigIncompleteError, ConfigNotFoundError
-from dn.client import DemarcheNoAccessError, DnUnavailableError
-from grist.base_url import GristBaseUrlImmutableError, GristBaseUrlNotAllowedError
+from configuration.exceptions import ConfigIncompleteError, ConfigNotFoundError
+from dn.exceptions import DemarcheNoAccessError, DnUnavailableError
 from grist.client import GristClient
-from grist.service_account import ResolvedGristKey, ServiceAccountsNotEnabledError
-from grist.utils import (
+from grist.exceptions import (
+    GristBaseUrlImmutableError,
+    GristBaseUrlNotAllowedError,
     GristKeyInsufficientAccessError,
     GristKeyNoAccessError,
     GristUnavailableError,
+    ServiceAccountsNotEnabledError,
 )
-from security.widget_token import WidgetTokenInvalidError, WidgetTokenUnavailableError
+from grist.service_account import ResolvedGristKey
+from security.exceptions import WidgetTokenInvalidError, WidgetTokenUnavailableError
+from utils.exceptions import OTPExternalAPIError
 from sync.scheduled_sync import DAILY_SYNC_JOB_ID
-from sync.sync_manager import SyncSeriesAlreadyRunningError
+from sync.exceptions import SyncSeriesAlreadyRunningError
 from tests.python.integration.conftest import FAKE_VITE_JS
 
 
@@ -980,7 +983,10 @@ class TestErrorHandling:
     @patch("app.require_demarche_access")
     def test_api_test_connection_demarches_invalid_token(self, mock_test, client):
         """Test token invalide Démarches"""
-        mock_test.side_effect = DemarcheNoAccessError("Erreur API: Unauthorized")
+        mock_test.side_effect = DemarcheNoAccessError(
+            "Le jeton API ne permet pas d'accéder à cette démarche "
+            "(jeton invalide ou expiré, ou démarche introuvable)"
+        )
 
         test_data = {
             "type": "demarches",
@@ -997,7 +1003,7 @@ class TestErrorHandling:
         assert response.status_code == 200
         data = json.loads(response.data)
         assert data["success"] is False
-        assert "Unauthorized" in data["message"]
+        assert "ne permet pas d'accéder à cette démarche" in data["message"]
 
     @patch.object(ConfigManager, "load_config_by_id")
     def test_api_test_connection_demarches_with_otp_config_id_not_found(
@@ -1305,9 +1311,11 @@ class TestErrorHandling:
         assert "task_id" in data
 
     @patch.object(ConfigManager, "save_config")
-    def test_api_config_post_save_failure(self, mock_save, client):
-        """Test échec de sauvegarde configuration"""
-        mock_save.side_effect = Exception("Erreur BDD")
+    def test_api_config_post_save_failure(self, mock_save, client, capsys):
+        """Échec de sauvegarde : message générique au client, détail brut dans les logs serveur"""
+        mock_save.side_effect = OTPExternalAPIError(
+            "Échec de la sauvegarde", detail="HTTP 500 - détail brut"
+        )
 
         config_data = {
             "ds_api_token": "token",
@@ -1326,6 +1334,11 @@ class TestErrorHandling:
         data = json.loads(response.data)
         assert data["success"] is False
         assert "Erreur interne lors de la sauvegarde" in data["message"]
+        assert "détail brut" not in data["message"]
+
+        # Le détail brut reste dans les logs serveur (utils.log)
+        server_log = capsys.readouterr().out
+        assert "détail brut" in server_log
 
     @patch("app.SessionLocal")
     def test_api_schedule_post_success(self, mock_session, client):

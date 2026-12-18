@@ -2,6 +2,7 @@ import json
 import os
 from datetime import datetime, timezone
 
+from utils.exceptions import OTPException
 from utils.timing import get_timings
 
 PROGRESS_START = 2
@@ -59,6 +60,18 @@ def log_verbose(message):
 def log_error(message):
     """Log d'erreur (toujours affiché)"""
     print(f"ERREUR: {message}")
+
+
+def full_message_of(error: BaseException) -> str:
+    """Message complet d'une erreur pour les logs serveur.
+
+    Une exception du projet y ajoute son détail brut (`detail`) ; toute autre
+    exception est rendue telle quelle.
+    """
+    if isinstance(error, OTPException):
+        return error.full_message()
+
+    return str(error)
 
 
 def timestamped_error(message: str) -> dict[str, str]:

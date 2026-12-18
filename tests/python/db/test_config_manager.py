@@ -4,7 +4,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 from sqlalchemy import Engine, text
 
-from configuration.config_manager import ConfigManager, ConfigNotFoundError
+from configuration.config_manager import ConfigManager
+from configuration.exceptions import ConfigNotFoundError
 
 USER_ID = "userA"
 DOC_ID = "docA"

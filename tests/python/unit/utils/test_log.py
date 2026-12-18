@@ -6,9 +6,11 @@ import pytest
 import utils.log
 from sync.output_parser import parse_output
 from utils.timing import clear_timings, timed
+from utils.exceptions import OTPException
 from utils.log import (
     MAX_SYNC_ERRORS,
     SYNC_ERRORS_PREFIX,
+    full_message_of,
     log,
     log_api_timings,
     log_verbose,
@@ -306,3 +308,18 @@ class TestLogApiTimings:
             assert capsys.readouterr().out == ""
         finally:
             clear_timings()
+
+
+class TestFullMessageOf:
+    """Les logs serveur gardent le détail brut des exceptions du projet."""
+
+    def test_otp_exception_ajoute_le_detail(self):
+        error = OTPException("message clair", detail="raw english detail")
+
+        assert full_message_of(error) == "message clair — détail : raw english detail"
+
+    def test_otp_exception_sans_detail(self):
+        assert full_message_of(OTPException("boom")) == "boom"
+
+    def test_autre_exception_rendue_telle_quelle(self):
+        assert full_message_of(ValueError("boom")) == "boom"

@@ -13,8 +13,15 @@ from sync.output_parser import (
     read_sync_errors,
     extract_stderr_errors,
 )
-from utils.log import SYNC_ERRORS_PREFIX, SYNC_LOG_VALUES_PREFIX, timestamped_error
+from utils.log import (
+    SYNC_ERRORS_PREFIX,
+    SYNC_LOG_VALUES_PREFIX,
+    full_message_of,
+    log_error,
+    timestamped_error,
+)
 from sync.environment_config import build_environment
+from sync.exceptions import SyncSeriesAlreadyRunningError
 from sync.filters import build_filters_cache_key
 from sync.incremental import (
     dates_to_env,
@@ -27,12 +34,15 @@ from sync.sequencer import STATUS_PENDING, STATUS_RUNNING, SyncSequencer
 from database.models import SyncLog
 from database.session import SessionLocal
 from configuration.config_manager import ConfigManager
-from dn.client import DemarcheAccessError, DnUnavailableError, require_demarche_access
-from grist.utils import (
-    GristKeyAccessError,
+from dn.client import require_demarche_access
+from dn.exceptions import DemarcheAccessError, DnUnavailableError
+from grist.exceptions import (
+    GristKeyInsufficientAccessError,
+    GristKeyNoAccessError,
     GristUnavailableError,
-    require_owner_access,
 )
+from grist.service_account import SERVICE_ACCOUNT_EXPIRED_MESSAGE
+from grist.utils import require_owner_access
 from utils.constants import (
     DATABASE_URL,
     EXIT_CODE_DN_UNAVAILABLE,
@@ -66,10 +76,6 @@ ACCESS_CHECK_FIELDS = [
     "grist_api_key",
     "grist_doc_id",
 ]
-
-
-class SyncSeriesAlreadyRunningError(Exception):
-    """Une série de synchronisations est déjà en cours pour cet utilisateur et ce document."""
 
 
 class SyncManager:
@@ -647,16 +653,37 @@ def _access_refusal(config: dict[str, Any]) -> tuple[str, int] | None:
                 grist_api_key,
                 str(config.get("grist_doc_id") or ""),
             )
-        except GristKeyAccessError as error:
-            if isinstance(error, GristUnavailableError):
-                return (
-                    f"{error} : l'accès de la clé API Grist au document "
-                    "n'a pas pu être vérifié.",
-                    EXIT_CODE_GRIST_READ_ERROR,
-                )
+        except GristUnavailableError as error:
+            log_error(f"Accès Grist non vérifiable : {full_message_of(error)}")
+            return (
+                f"{error} : l'accès de la clé API Grist au document "
+                "n'a pas pu être vérifié.",
+                EXIT_CODE_GRIST_READ_ERROR,
+            )
+
+        except GristKeyNoAccessError as error:
+            # Le détail brut (HTTP, corps Grist) reste dans les logs serveur
+            log_error(
+                f"Clé Grist sans accès au document (HTTP {error.status_code}) : "
+                f"{full_message_of(error)}"
+            )
+            # Compte de service expiré : 401 « Service Account has expired »
+            if error.status_code == 401 and "expired" in error.response_text.lower():
+                return (SERVICE_ACCOUNT_EXPIRED_MESSAGE, EXIT_CODE_EXTERNAL_API_ERROR)
+
+            return (
+                "La clé API Grist enregistrée n'a pas accès au document Grist.",
+                EXIT_CODE_EXTERNAL_API_ERROR,
+            )
+
+        except GristKeyInsufficientAccessError as error:
+            log_error(f"Accès Grist insuffisant : {full_message_of(error)}")
+            access_level = error.access_level or "inconnu"
+
             return (
                 "La clé API Grist enregistrée n'a pas les droits "
-                "de propriétaire sur le document Grist.",
+                "de propriétaire sur le document Grist "
+                f"(niveau d'accès actuel : {access_level}).",
                 EXIT_CODE_EXTERNAL_API_ERROR,
             )
 
@@ -665,6 +692,8 @@ def _access_refusal(config: dict[str, Any]) -> tuple[str, int] | None:
         try:
             require_demarche_access(ds_api_token, config.get("demarche_number") or "")
         except DemarcheAccessError as error:
+            # Le détail brut (HTTP, GraphQL) reste dans les logs serveur
+            log_error(f"Accès Démarches numériques refusé : {full_message_of(error)}")
             if isinstance(error, DnUnavailableError):
                 return (
                     f"Démarche Numérique indisponible ({error}) : l'accès du "

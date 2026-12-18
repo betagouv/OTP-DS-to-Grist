@@ -1,12 +1,9 @@
 import pytest
 import os
 from unittest.mock import patch, MagicMock
-from configuration.config_manager import (
-    ConfigIncompleteError,
-    ConfigManager,
-    ConfigNotFoundError,
-)
-from grist.base_url import GristBaseUrlImmutableError, GristBaseUrlNotAllowedError
+from configuration.config_manager import ConfigManager
+from configuration.exceptions import ConfigIncompleteError, ConfigNotFoundError
+from grist.exceptions import GristBaseUrlImmutableError, GristBaseUrlNotAllowedError
 
 
 class TestConfigManager:
