@@ -1,21 +1,28 @@
-"""Blueprint de réception des webhooks (préfixe /api/webhooks).
+"""Blueprint des webhooks (préfixe /api/webhooks).
 
 Contrairement aux autres blueprints, ces routes ne portent pas de jeton
-widget : l'appelant est un serveur externe, authentifié par la signature de
-sa notification. Elles sont exemptées du jeton (`security/widget_auth.py`)
-et du comptage des 4xx pour le bannissement d'IP (`security/ip_blocklist.py`).
+widget (`security/widget_auth.py`) :
+
+- la réception est appelée par les serveurs de DN, authentifiés par la
+  signature de leur notification ; ses refus ne comptent pas pour le
+  bannissement d'IP (`security/ip_blocklist.py`) ;
+- la lecture des livraisons sert aux tests de réception, avec un jeton
+  d'admin ; ses refus comptent, contre la recherche du jeton par essais.
 """
 
-from flask import Blueprint, Response, request
+import hmac
+
+from flask import Blueprint, Response, jsonify, request
 from sqlalchemy.exc import SQLAlchemyError
 
 from api.responses import error_response
 from dn.exceptions import WebhookSecretInvalidError
-from dn.webhook_deliveries import WebhookDeliveries
+from dn.webhook_deliveries import MAX_LISTED, WebhookDeliveries
 from dn.webhook_reception import MAX_BODY_BYTES, forced_status, refusal_reason
 from utils.constants import (
     DN_WEBHOOK_FORCED_STATUS,
     DN_WEBHOOK_PREVIOUS_SECRET,
+    DN_WEBHOOK_READ_TOKEN,
     DN_WEBHOOK_SECRET,
 )
 from utils.log import full_message_of, log, log_error
@@ -76,3 +83,37 @@ def dn():
         return error_response("Code imposé par DN_WEBHOOK_FORCED_STATUS", status)
 
     return Response(status=204)
+
+
+@webhook_routes.get("/dn/deliveries")
+def dn_deliveries():
+    """
+    Notifications webhook DN gardées, de la plus ancienne à la plus récente,
+    pour les tests de réception (`?limit=` : au plus 500).
+
+    Jeton d'admin attendu dans `Authorization: Bearer <jeton>`. Désactivée
+    (404) tant que DN_WEBHOOK_READ_TOKEN n'est pas définie.
+    """
+    if not DN_WEBHOOK_READ_TOKEN:
+        return error_response("Lecture des webhooks DN désactivée", 404)
+
+    scheme, _, token = request.headers.get("Authorization", "").partition(" ")
+    if scheme.lower() != "bearer" or not hmac.compare_digest(
+        token.strip().encode(), DN_WEBHOOK_READ_TOKEN.encode()
+    ):
+        return error_response("Jeton d'admin requis", 401)
+
+    raw_limit = request.args.get("limit", str(MAX_LISTED))
+    if not raw_limit.isdigit() or int(raw_limit) < 1:
+        return error_response("Paramètre limit invalide", 400)
+    limit = int(raw_limit)
+
+    try:
+        deliveries = webhook_deliveries.latest(limit=limit)
+    except SQLAlchemyError as e:
+        log_error(
+            f"Lecture des notifications webhook DN impossible : {full_message_of(e)}"
+        )
+        return error_response("Lecture des notifications impossible", 500)
+
+    return jsonify({"success": True, "deliveries": deliveries})

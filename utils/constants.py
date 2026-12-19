@@ -81,6 +81,11 @@ DN_WEBHOOK_PREVIOUS_SECRET: str = os.getenv("DN_WEBHOOK_PREVIOUS_SECRET", "")
 # tester ses renvois (500, 410…). Vide en temps normal.
 DN_WEBHOOK_FORCED_STATUS: str = os.getenv("DN_WEBHOOK_FORCED_STATUS", "")
 
+# Jeton d'admin de la lecture des notifications gardées (GET
+# /api/webhooks/dn/deliveries), pour les tests de réception. Vide = lecture
+# désactivée (404).
+DN_WEBHOOK_READ_TOKEN: str = os.getenv("DN_WEBHOOK_READ_TOKEN", "")
+
 HELP_LINK_FAQ: str = os.getenv("HELP_LINK_FAQ", "")
 if not HELP_LINK_FAQ:
     raise EnvVariableMissingError("HELP_LINK_FAQ environment variable is required")

@@ -13,3 +13,6 @@ envoyé pendant les tests de réception.
 La route `POST /api/webhooks/dn` (`api/webhooks.py`) reçoit ces notifications. Elle est authentifiée
 par la signature, sans jeton widget, et désactivée tant que `DN_WEBHOOK_SECRET` n'est pas définie.
 Ses refus ne comptent pas pour le bannissement d'IP : ils viennent des serveurs de DN.
+
+La route `GET /api/webhooks/dn/deliveries` relit les notifications gardées, avec le jeton d'admin
+`DN_WEBHOOK_READ_TOKEN` (désactivée sans lui). Ses refus comptent pour le bannissement d'IP.

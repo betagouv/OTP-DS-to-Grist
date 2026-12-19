@@ -38,6 +38,8 @@ WIDGET_TOKEN_EXEMPT_ENDPOINTS: set[tuple[str, str]] = {
     ("wip", "GET"),
     # Notifications de DN, authentifiées par leur signature
     ("webhooks.dn", "POST"),
+    # Lecture des notifications gardées, avec un jeton d'admin
+    ("webhooks.dn_deliveries", "GET"),
 }
 
 

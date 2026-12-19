@@ -20,7 +20,7 @@ Vérifications effectuées sur chaque requête :
 - lors de la sauvegarde d'une configuration, une clé API Grist fournie est soumise à Grist : elle doit donner un accès propriétaire sur le document concerné, sinon elle est refusée (403), y compris quand Grist ne répond pas (502). La règle est commune à la synchronisation et au chargement (`grist/utils.py`) : la synchronisation crée ou vide des tables, ce que Grist interdit aux éditeurs selon les paramètres du document ;
 - l'URL de base Grist est soumise à la liste blanche des domaines.
 
-Les pages HTML d'interface sont servies sans jeton widget : une navigation de navigateur ne peut pas joindre l'en-tête. La réception des webhooks DN (`POST /api/webhooks/dn`) l'est aussi : elle est authentifiée par la signature de DN, et ses refus ne comptent pas pour le blocage des adresses IP. Toute autre route exige le jeton widget.
+Les pages HTML d'interface sont servies sans jeton widget : une navigation de navigateur ne peut pas joindre l'en-tête. La réception des webhooks DN (`POST /api/webhooks/dn`) l'est aussi : elle est authentifiée par la signature de DN, et ses refus ne comptent pas pour le blocage des adresses IP. La lecture des notifications gardées (`GET /api/webhooks/dn/deliveries`) demande un jeton d'admin à la place, et ses refus comptent. Toute autre route exige le jeton widget.
 
 ## Sync programmée
 
