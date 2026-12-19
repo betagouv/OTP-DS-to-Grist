@@ -949,7 +949,7 @@ class TestSyncPipelineGrist:
         assert avis[0]["question"] == "Question ?"
         assert avis[0]["expert_email"] == "expert@test.fr"
         assert avis[0]["question_oui_non"] == "Éligible ?"
-        assert avis[0]["reponse_oui_non"] is False
+        assert avis[0]["reponse_oui_non"] == "Non"
         assert avis[0]["pieces_jointes"] == "avis.pdf"
 
         # Synchro réussie : les deux dates avancent

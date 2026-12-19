@@ -191,7 +191,7 @@ def create_avis_columns():
         {"id": "question", "type": "Text"},
         {"id": "reponse", "type": "Text"},
         {"id": "question_oui_non", "type": "Text"},
-        {"id": "reponse_oui_non", "type": "Bool"},
+        {"id": "reponse_oui_non", "type": "Text"},
         {"id": "pieces_jointes", "type": "Text"},
     ]
 

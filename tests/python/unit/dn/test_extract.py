@@ -1407,18 +1407,18 @@ class TestExtractAvisFromDossier:
                 "question": "Votre avis ?",
                 "reponse": "Favorable",
                 "question_oui_non": "Le projet est-il éligible ?",
-                "reponse_oui_non": True,
+                "reponse_oui_non": "Oui",
                 "pieces_jointes": "avis.pdf, annexe.png",
             }
         ]
 
     def test_reponse_non_conservee(self):
-        """Un « non » reste False, distinct de l'absence de réponse."""
+        """Un « non » donne « Non », distinct de l'absence de réponse."""
         dossier = {"number": 1, "avis": [{**self.AVIS, "questionAnswer": False}]}
 
         [record] = extract_avis_from_dossier(dossier)
 
-        assert record["reponse_oui_non"] is False
+        assert record["reponse_oui_non"] == "Non"
 
     def test_sans_question_oui_non_ni_piece_jointe(self):
         """Avis sans question oui/non, sans réponse ni pièce jointe : champs vides."""
@@ -1432,7 +1432,7 @@ class TestExtractAvisFromDossier:
         [record] = extract_avis_from_dossier({"number": 1, "avis": [avis]})
 
         assert record["question_oui_non"] == ""
-        assert record["reponse_oui_non"] is None
+        assert record["reponse_oui_non"] == ""
         assert record["pieces_jointes"] == ""
 
     @pytest.mark.parametrize(

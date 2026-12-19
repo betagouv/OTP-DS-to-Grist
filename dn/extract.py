@@ -442,6 +442,9 @@ def dossier_to_flat_data(
     }
 
 
+_OUI_NON = {True: "Oui", False: "Non"}
+
+
 def extract_avis_from_dossier(dossier_data: Dict[str, Any]) -> List[Dict[str, Any]]:
     """
     Extrait les avis experts d'un dossier pour insertion dans Grist.
@@ -464,10 +467,10 @@ def extract_avis_from_dossier(dossier_data: Dict[str, Any]) -> List[Dict[str, An
                 else "",
                 "question": avis.get("question", "") or "",
                 "reponse": avis.get("reponse", "") or "",
-                # Question oui/non facultative : None tant que l'expert n'a pas
-                # répondu, pour ne pas confondre l'absence de réponse avec « non »
+                # Question oui/non facultative : « Oui »/« Non » comme dans DN, vide
+                # tant que l'expert n'a pas répondu (à ne pas confondre avec « Non »)
                 "question_oui_non": avis.get("questionLabel") or "",
-                "reponse_oui_non": avis.get("questionAnswer"),
+                "reponse_oui_non": _OUI_NON.get(avis.get("questionAnswer"), ""),
                 # Comme pour les pièces justificatives : les noms, pas les fichiers
                 "pieces_jointes": ", ".join(
                     f["filename"] for f in avis.get("attachments") or []
