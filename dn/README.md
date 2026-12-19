@@ -9,3 +9,7 @@ Ce module vérifie que ces notifications viennent bien de DN : signature selon l
 Standard Webhooks, avec le secret du webhook, et contrôle de l'horodatage contre le rejeu.
 Les notifications reçues sont gardées brutes quelques jours, pour pouvoir relire ce que DN a
 envoyé pendant les tests de réception.
+
+La route `POST /api/webhooks/dn` (`api/webhooks.py`) reçoit ces notifications. Elle est authentifiée
+par la signature, sans jeton widget, et désactivée tant que `DN_WEBHOOK_SECRET` n'est pas définie.
+Ses refus ne comptent pas pour le bannissement d'IP : ils viennent des serveurs de DN.

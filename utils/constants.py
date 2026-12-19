@@ -70,6 +70,17 @@ IP_BLOCKLIST_WINDOW_SECONDS: float = float(
 # l'initialisation de l'application.
 IP_BLOCKLIST_WHITELIST: str = os.getenv("IP_BLOCKLIST_WHITELIST", "")
 
+# Réception des webhooks DN (route POST /api/webhooks/dn, voir
+# dn/webhook_reception.py). Sans secret, la route est désactivée (404).
+DN_WEBHOOK_SECRET: str = os.getenv("DN_WEBHOOK_SECRET", "")
+
+# Ancien secret, accepté pendant un renouvellement du secret chez DN (facultatif)
+DN_WEBHOOK_PREVIOUS_SECRET: str = os.getenv("DN_WEBHOOK_PREVIOUS_SECRET", "")
+
+# Code d'erreur renvoyé à DN après enregistrement de la notification, pour
+# tester ses renvois (500, 410…). Vide en temps normal.
+DN_WEBHOOK_FORCED_STATUS: str = os.getenv("DN_WEBHOOK_FORCED_STATUS", "")
+
 HELP_LINK_FAQ: str = os.getenv("HELP_LINK_FAQ", "")
 if not HELP_LINK_FAQ:
     raise EnvVariableMissingError("HELP_LINK_FAQ environment variable is required")

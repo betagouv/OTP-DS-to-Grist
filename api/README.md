@@ -1,7 +1,7 @@
 # API
 
 Couche HTTP de l'application : les blueprints de routes (préfixes
-`/api/config` et `/api/sync`), les réponses JSON standardisées, et les objets
+`/api/config`, `/api/sync` et `/api/webhooks`), les réponses JSON standardisées, et les objets
 partagés entre `app.py` et les blueprints.
 
 Les singletons (`config_manager`, `sync_manager`, `socketio`, `scheduler`,
@@ -11,5 +11,7 @@ passe par là pour éviter les imports circulaires.
 
 Toutes les routes sont protégées par le hook d'authentification de `app.py`
 (jeton widget Grist vérifié, accès éditeur requis).
+Seule exception : `POST /api/webhooks/dn`, appelée par les serveurs de DN,
+est authentifiée par la signature de la notification à la place du jeton.
 
 Le mode bouchonné utilisé par les tests e2e vit dans `tests/`, pas ici.

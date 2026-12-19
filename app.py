@@ -33,6 +33,7 @@ from api.shared import (
 )
 from api.responses import error_response
 from api.sync import sync_routes
+from api.webhooks import webhook_routes
 from configuration.exceptions import ConfigNotFoundError
 from security.ip_blocklist import (
     is_whitelisted,
@@ -73,6 +74,7 @@ init_live_tracking(app, sync_manager)
 # Toutes les routes /api/ vivent dans les blueprints api/ (ticket #662)
 app.register_blueprint(config_routes)
 app.register_blueprint(sync_routes)
+app.register_blueprint(webhook_routes)
 
 # État anti-scanner : bannit les IP qui produisent trop de réponses 4xx.
 # Les compteurs vivent en mémoire, les bannissements en base :
