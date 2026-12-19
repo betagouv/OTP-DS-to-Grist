@@ -464,6 +464,14 @@ def extract_avis_from_dossier(dossier_data: Dict[str, Any]) -> List[Dict[str, An
                 else "",
                 "question": avis.get("question", "") or "",
                 "reponse": avis.get("reponse", "") or "",
+                # Question oui/non facultative : None tant que l'expert n'a pas
+                # répondu, pour ne pas confondre l'absence de réponse avec « non »
+                "question_oui_non": avis.get("questionLabel") or "",
+                "reponse_oui_non": avis.get("questionAnswer"),
+                # Comme pour les pièces justificatives : les noms, pas les fichiers
+                "pieces_jointes": ", ".join(
+                    f["filename"] for f in avis.get("attachments") or []
+                ),
             }
         )
 

@@ -398,7 +398,12 @@ fragment DossierFragment on Dossier {
     avis @include(if: $includeAvis) {
         id
         question
+        questionLabel
+        questionAnswer
         reponse
+        attachments {
+            filename
+        }
         dateQuestion
         dateReponse
         claimant {

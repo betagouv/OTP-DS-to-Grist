@@ -1387,6 +1387,9 @@ class TestExtractAvisFromDossier:
         "dateReponse": "2024-05-02T10:00:00+02:00",
         "question": "Votre avis ?",
         "reponse": "Favorable",
+        "questionLabel": "Le projet est-il éligible ?",
+        "questionAnswer": True,
+        "attachments": [{"filename": "avis.pdf"}, {"filename": "annexe.png"}],
     }
 
     def test_nominal(self):
@@ -1403,8 +1406,34 @@ class TestExtractAvisFromDossier:
                 "date_reponse": "2024-05-02T10:00:00+02:00",
                 "question": "Votre avis ?",
                 "reponse": "Favorable",
+                "question_oui_non": "Le projet est-il éligible ?",
+                "reponse_oui_non": True,
+                "pieces_jointes": "avis.pdf, annexe.png",
             }
         ]
+
+    def test_reponse_non_conservee(self):
+        """Un « non » reste False, distinct de l'absence de réponse."""
+        dossier = {"number": 1, "avis": [{**self.AVIS, "questionAnswer": False}]}
+
+        [record] = extract_avis_from_dossier(dossier)
+
+        assert record["reponse_oui_non"] is False
+
+    def test_sans_question_oui_non_ni_piece_jointe(self):
+        """Avis sans question oui/non, sans réponse ni pièce jointe : champs vides."""
+        avis = {
+            **self.AVIS,
+            "questionLabel": None,
+            "questionAnswer": None,
+            "attachments": [],
+        }
+
+        [record] = extract_avis_from_dossier({"number": 1, "avis": [avis]})
+
+        assert record["question_oui_non"] == ""
+        assert record["reponse_oui_non"] is None
+        assert record["pieces_jointes"] == ""
 
     @pytest.mark.parametrize(
         "profile, email_key",
