@@ -131,3 +131,24 @@ class OtpConfigIp(Base):
         index=True,
     )
     seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class DnWebhookDelivery(Base):
+    """
+    Notification webhook reçue de DN, gardée brute quelques jours pour les tests
+    de réception (voir dn/webhook_deliveries.py).
+    """
+
+    __tablename__: str = "dn_webhook_deliveries"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        server_default=text("CURRENT_TIMESTAMP"),
+        index=True,
+    )
+    # En-têtes Standard Webhooks, tels que reçus
+    delivery_id: Mapped[str] = mapped_column(Text)
+    timestamp: Mapped[str] = mapped_column(Text)
+    signature: Mapped[str] = mapped_column(Text)
+    body: Mapped[str] = mapped_column(Text)
