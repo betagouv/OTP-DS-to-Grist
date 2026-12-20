@@ -584,6 +584,9 @@ def make_dossier(number, **overrides):
                 "id": f"avis_{number}",
                 "question": "Question ?",
                 "reponse": "Oui",
+                "questionLabel": "Éligible ?",
+                "questionAnswer": False,
+                "attachments": [{"filename": "avis.pdf"}],
                 "claimant": {"email": "instructeur@test.fr"},
                 "expert": {"email": "expert@test.fr"},
                 "dateQuestion": "2024-01-02T00:00:00Z",
@@ -945,6 +948,9 @@ class TestSyncPipelineGrist:
         assert avis[0]["avis_id"] == "avis_1"
         assert avis[0]["question"] == "Question ?"
         assert avis[0]["expert_email"] == "expert@test.fr"
+        assert avis[0]["question_oui_non"] == "Éligible ?"
+        assert avis[0]["reponse_oui_non"] == "Non"
+        assert avis[0]["pieces_jointes"] == "avis.pdf"
 
         # Synchro réussie : les deux dates avancent
         assert mocks.next_dates.modified_dossiers_since is not None
