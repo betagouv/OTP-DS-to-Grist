@@ -825,3 +825,29 @@ class TestExtractFieldValue:
         field = {"__typename": "SiretChamp", "etablissement": etablissement}
 
         assert extract_field_value(field) == ("12345678900011", etablissement)
+
+    def test_commune_nominal(self):
+        """Une commune affiche nom, code et département."""
+        commune = {"name": "Albi", "code": "81004", "postalCode": "81000"}
+        departement = {"name": "Tarn", "code": "81"}
+        field = {
+            "__typename": "CommuneChamp",
+            "commune": commune,
+            "departement": departement,
+        }
+
+        assert extract_field_value(field) == (
+            "Albi (81004), Tarn",
+            {"commune": commune, "departement": departement},
+        )
+
+    def test_commune_null(self):
+        """Une commune nulle côté DN ne fait pas échouer la ligne."""
+        field = {
+            "__typename": "CommuneChamp",
+            "commune": None,
+            "departement": None,
+            "stringValue": "",
+        }
+
+        assert extract_field_value(field) == ("", None)
