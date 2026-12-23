@@ -44,7 +44,12 @@ from security.ip_blocklist import (
 )
 from security.ip_blocklist_store import IpBlocklistStore
 from security.widget_auth import authorize_request
-from sync.scheduled_sync import register_daily_sync_job
+from sync.scheduled_sync import (
+    SYNC_HOURS,
+    SYNC_MINUTE,
+    format_sync_times,
+    register_daily_sync_job,
+)
 from sync.live_tracking import init_live_tracking
 from utils.log import full_message_of, log, log_error
 from utils.constants import (
@@ -186,13 +191,11 @@ def check_and_count_ip(response: Response) -> Response:
 @app.context_processor
 def inject_app_info():
     """Données affichées par la coquille (index.html) : version, environnement,
-    horaire de la synchro quotidienne."""
-    hour = os.getenv("SYNC_HOUR", "0")
-    minute = os.getenv("SYNC_MINUTE", "0")
+    horaire(s) de la synchro quotidienne."""
     return {
         **_version_info(),
         "env_name": os.getenv("ENV", ""),
-        "sync_schedule_time": f"{int(hour):02d}h{int(minute):02d}",
+        "sync_schedule_time": format_sync_times(SYNC_HOURS, SYNC_MINUTE),
     }
 
 
