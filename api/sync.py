@@ -4,7 +4,7 @@ Chaque route est protégée par le hook d'authentification de l'application
 (jeton widget validé par Grist, accès éditeur requis).
 """
 
-from flask import Blueprint, g, jsonify, request
+from flask import Blueprint, Response, g, jsonify, request
 from sqlalchemy import func, select
 
 from api.shared import config_manager, mark_configs_used, sync_manager
@@ -198,8 +198,10 @@ def start_sync():
 
     except ConfigNotFoundError:
         raise
-    except (DocumentSyncBusyError, TooManySyncsError) as e:
-        return _sync_refused_response(e)
+    except DocumentSyncBusyError:
+        return _sync_refused_response(DocumentSyncBusyError.MESSAGE, 409)
+    except TooManySyncsError:
+        return _sync_refused_response(TooManySyncsError.MESSAGE, 429)
     except Exception as e:
         log_error(f"Erreur lors du démarrage de la synchronisation: {full_message_of(e)}")
         return jsonify({"success": False, "message": "Erreur interne du serveur"}), 500
@@ -250,8 +252,10 @@ def start_sync_all():
             }
         )
 
-    except (DocumentSyncBusyError, TooManySyncsError) as e:
-        return _sync_refused_response(e)
+    except DocumentSyncBusyError:
+        return _sync_refused_response(DocumentSyncBusyError.MESSAGE, 409)
+    except TooManySyncsError:
+        return _sync_refused_response(TooManySyncsError.MESSAGE, 429)
     except Exception as e:
         log_error(
             f"Erreur lors du démarrage de la synchronisation de toutes les démarches: {full_message_of(e)}"
@@ -262,11 +266,11 @@ def start_sync_all():
 # --- Helpers privés ---
 
 
-def _sync_refused_response(error: DocumentSyncBusyError | TooManySyncsError):
+def _sync_refused_response(message: str, status: int) -> tuple[Response, int]:
     """
     Refus de lancer une synchro : 409 si le document est déjà en cours de
-    synchro, 429 si le plafond de synchros simultanées est atteint.
+    synchro, 429 si le plafond de synchros simultanées est atteint. Le message
+    est une constante, jamais le texte de l'exception levée.
     """
-    status = 409 if isinstance(error, DocumentSyncBusyError) else 429
-    log(f"Synchronisation refusée ({status}) : {error}")
-    return jsonify({"success": False, "message": str(error)}), status
+    log(f"Synchronisation refusée ({status}) : {message}")
+    return jsonify({"success": False, "message": message}), status

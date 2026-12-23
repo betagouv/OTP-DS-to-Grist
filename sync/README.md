@@ -28,9 +28,10 @@ pour tous les chemins (manuelle, « Tout synchroniser », automatique) :
   garde le document jusqu'à sa dernière démarche.
 
 Une synchro manuelle refusée répond tout de suite : 409 si le document est
-occupé, 429 si le plafond est atteint. L'état est en mémoire, valable pour un
-seul process : avec plusieurs conteneurs, il faudrait un verrou partagé (ex.
-advisory lock PostgreSQL).
+occupé, 429 si le plafond est atteint. Une synchro automatique attend que le
+document se libère, 30 minutes au maximum, et ne compte pas dans le plafond.
+L'état est en mémoire, valable pour un seul process : avec plusieurs
+conteneurs, il faudrait un verrou partagé (ex. advisory lock PostgreSQL).
 
 ## Synchronisation automatique
 
@@ -70,6 +71,11 @@ a pas de file par document, une seule file globale.
         |
        oui
         v
+ document Grist libre ? (attente de 30 min max. ------- non ---> ignorée (log),
+ si une synchro manuelle l'occupe, puis relecture)               nouvel essai au
+        |                                                        prochain job
+       oui
+        v
  synchronisation avec la configuration relue
  (contrôle d'accès Grist, puis sous-process grist_processor_working_all.py)
         |
@@ -95,8 +101,9 @@ Points à retenir :
   file. Le planning et la configuration sont donc relus au moment où elle
   démarre, pas au moment de la mise en file.
 - **Arrêt de l'application** (redéploiement) : le scheduler s'arrête d'abord,
-  puis seule la synchro en cours est attendue ; celles en attente sont annulées
-  et reprendront au prochain job quotidien.
+  puis seule la synchro en cours est attendue ; celles en attente, dans la file
+  ou d'un document occupé, sont annulées et reprendront au prochain job
+  quotidien.
 - **Un seul worker gunicorn** : la file est en mémoire, elle n'est pas partagée
   entre plusieurs processus.
 
@@ -111,15 +118,15 @@ automatiques :
   une démarche en erreur n'arrête pas les suivantes ;
 - chaque démarche est une tâche suivie par les événements `task_update`, d'abord
   à l'état `queued` (en attente), puis `running` à son tour ;
-- une seule série à la fois par utilisateur et document ; les séries de
-  plusieurs utilisateurs tournent en parallèle ;
-- une série peut tourner en même temps qu'une synchro automatique du même
-  document (risque accepté) ;
+- la série réserve le document du début à la fin : aucune autre synchro, d'un
+  autre utilisateur ou automatique, n'y tourne en même temps ; les séries de
+  documents différents tournent en parallèle ;
 - à l'arrêt de l'application, comme pour la séquence automatique, seule la
   synchro en cours est attendue.
 
 Le bouton de synchronisation d'une seule démarche (`POST /api/start-sync`) ne
-passe par aucune séquence : la synchro démarre immédiatement.
+passe par aucune séquence : la synchro démarre immédiatement, ou est refusée
+(voir « Synchros simultanées »).
 
 ## Suivi des synchronisations manuelles
 

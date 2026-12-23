@@ -2186,10 +2186,10 @@ class TestStartSyncSeries:
             task_id not in self.manager._broadcast_offset for task_id in task_ids
         )
 
-    def test_auto_sync_runs_while_series_is_running(self):
+    def test_auto_sync_waits_for_running_series(self):
         """
-        Une synchro auto n'attend pas la série, même pour une démarche de la
-        série : les deux files sont indépendantes (parallélisme accepté)
+        Une synchro auto attend la fin de la série en cours sur le même
+        document : deux runs sur les mêmes tables créeraient des doublons
         """
         from sync.scheduled_sync import scheduled_sync_job
         from sync.sequencer import SyncSequencer
@@ -2203,10 +2203,20 @@ class TestStartSyncSeries:
                 release_series.wait(_SERIES_TIMEOUT)
             return {"success": True}
 
+        # Signale que la synchro auto a trouvé le document occupé et attend
+        auto_waiting = threading.Event()
+        acquire_auto = self.manager.guard.acquire_auto
+
+        def spy_acquire_auto(grist_doc_id, timeout):
+            if timeout > 0:
+                auto_waiting.set()
+            return acquire_auto(grist_doc_id, timeout)
+
         # File auto réelle, mais propre au test (le singleton reste intact)
         auto_sequencer = SyncSequencer()
         with (
             patch.object(self.manager, "run_synchronization_task", fake_sync),
+            patch.object(self.manager.guard, "acquire_auto", spy_acquire_auto),
             patch("sync.scheduled_sync.sequencer", auto_sequencer),
             patch("sync.scheduled_sync._is_schedule_enabled", return_value=True),
             patch("sync.scheduled_sync.config_manager") as mock_cm,
@@ -2218,15 +2228,14 @@ class TestStartSyncSeries:
             _wait_until(lambda: ran == [("series", 1)])
 
             scheduled_sync_job(1, self.manager)
-            _wait_until(lambda: ("auto", 1) in ran)
-            series_still_running = task_ids[0] in self.manager.tasks
+            _wait_until(lambda: auto_waiting.is_set())
+            assert ran == [("series", 1)]
 
             release_series.set()
             _wait_until(lambda: self._all_tasks_finished(task_ids))
             auto_sequencer.shutdown()
 
-        assert series_still_running
-        assert ran == [("series", 1), ("auto", 1), ("series", 2)]
+        assert ran == [("series", 1), ("series", 2), ("auto", 1)]
 
 
 class TestSyncState:

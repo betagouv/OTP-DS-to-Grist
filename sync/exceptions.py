@@ -14,20 +14,22 @@ class SyncLogValuesParseError(OTPSyncException):
 class DocumentSyncBusyError(OTPSyncException):
     """Une synchronisation tourne déjà sur ce document Grist."""
 
+    MESSAGE = (
+        "Une synchronisation est déjà en cours sur ce document Grist. "
+        "Réessayez quand elle sera terminée."
+    )
+
     def __init__(self) -> None:
-        super().__init__(
-            "Une synchronisation est déjà en cours sur ce document Grist. "
-            "Réessayez quand elle sera terminée."
-        )
+        super().__init__(self.MESSAGE)
 
 
 class TooManySyncsError(OTPSyncException):
     """Plafond de synchronisations manuelles simultanées atteint."""
 
+    MESSAGE = "Trop de synchronisations en cours. Réessayez dans quelques minutes."
+
     def __init__(self) -> None:
-        super().__init__(
-            "Trop de synchronisations en cours. Réessayez dans quelques minutes."
-        )
+        super().__init__(self.MESSAGE)
 
 
 class SyncTaskError(OTPSyncException, OTPRuntimeError):

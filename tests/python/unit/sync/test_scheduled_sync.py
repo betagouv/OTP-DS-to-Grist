@@ -1,6 +1,12 @@
+import threading
 from unittest.mock import MagicMock, patch
 
 import pytest
+
+from sync.exceptions import DocumentSyncBusyError
+from sync.guard import SyncGuard
+
+_TIMEOUT = 5.0
 
 
 def _inline_enqueue(otp_config_id, grist_doc_id, fn):
@@ -320,6 +326,132 @@ class TestScheduledSyncStepRefresh:
         assert _is_schedule_enabled(1) is expected
         mock_db.query.return_value.filter_by.assert_called_once_with(otp_config_id=1)
         mock_db.close.assert_called_once()
+
+
+class TestScheduledSyncStepGuard:
+    """L'étape réserve le document Grist, et attend s'il est occupé"""
+
+    @pytest.fixture(autouse=True)
+    def _step_context(self):
+        with (
+            patch("sync.scheduled_sync.config_manager") as mock_cm,
+            patch(
+                "sync.scheduled_sync._is_schedule_enabled", return_value=True
+            ) as mock_enabled,
+        ):
+            self.mock_cm = mock_cm
+            self.mock_enabled = mock_enabled
+            mock_cm.load_config_by_id.return_value = {"grist_doc_id": "docA"}
+            self.guard = SyncGuard()
+            self.sync_manager = MagicMock(guard=self.guard)
+            self.mock_sync = self.sync_manager.run_synchronization_task
+            self.mock_sync.return_value = {"success": True}
+            yield
+
+    def _run_step(self):
+        from sync.scheduled_sync import _run_scheduled_sync_step
+
+        _run_scheduled_sync_step(1, self.sync_manager)
+
+    def _start_waiting_step(self):
+        """Lance l'étape dans un thread et attend qu'elle bute sur le document occupé."""
+        waiting = threading.Event()
+        acquire_auto = self.guard.acquire_auto
+
+        def spy(grist_doc_id, timeout):
+            if timeout > 0:
+                waiting.set()
+            return acquire_auto(grist_doc_id, timeout)
+
+        self.guard.acquire_auto = spy
+        step = threading.Thread(target=self._run_step, daemon=True)
+        step.start()
+        assert waiting.wait(_TIMEOUT)
+        self.mock_sync.assert_not_called()
+        return step
+
+    def _assert_document_free(self):
+        self.guard.acquire_manual("docA")
+
+    def test_document_reserve_pendant_la_synchro_puis_libere(self):
+        def fake_sync(*_args, **_kwargs):
+            with pytest.raises(DocumentSyncBusyError):
+                self.guard.acquire_manual("docA")
+            return {"success": True}
+
+        self.mock_sync.side_effect = fake_sync
+
+        self._run_step()
+
+        self.mock_sync.assert_called_once()
+        self._assert_document_free()
+
+    def test_document_libere_si_la_synchro_leve(self):
+        self.mock_sync.side_effect = RuntimeError("boom")
+
+        with pytest.raises(RuntimeError):
+            self._run_step()
+
+        self._assert_document_free()
+
+    def test_attend_la_fin_de_la_synchro_manuelle_puis_relit_la_config(self):
+        self.guard.acquire_manual("docA")
+        step = self._start_waiting_step()
+        updated = {"grist_doc_id": "docA", "demarche_number": "456"}
+        self.mock_cm.load_config_by_id.return_value = updated
+
+        self.guard.release("docA")
+        step.join(_TIMEOUT)
+
+        assert not step.is_alive()
+        assert self.mock_sync.call_args.args == (updated,)
+        self._assert_document_free()
+
+    def test_planning_desactive_pendant_l_attente(self):
+        self.guard.acquire_manual("docA")
+        step = self._start_waiting_step()
+        self.mock_enabled.return_value = False
+
+        self.guard.release("docA")
+        step.join(_TIMEOUT)
+
+        assert not step.is_alive()
+        self.mock_sync.assert_not_called()
+        self._assert_document_free()
+
+    def test_document_modifie_pendant_l_attente(self):
+        """Le document réservé n'est plus celui de la config : rien n'est écrit"""
+        self.guard.acquire_manual("docA")
+        step = self._start_waiting_step()
+        self.mock_cm.load_config_by_id.return_value = {"grist_doc_id": "docB"}
+
+        self.guard.release("docA")
+        step.join(_TIMEOUT)
+
+        assert not step.is_alive()
+        self.mock_sync.assert_not_called()
+        self._assert_document_free()
+
+    @patch("sync.scheduled_sync.BUSY_DOCUMENT_WAIT_SECONDS", 0.05)
+    def test_ignoree_si_le_document_reste_occupe(self):
+        """Délai dépassé : pas de synchro, et la réservation manuelle est intacte"""
+        self.guard.acquire_manual("docA")
+
+        self._run_step()
+
+        self.mock_sync.assert_not_called()
+        with pytest.raises(DocumentSyncBusyError):
+            self.guard.acquire_manual("docA")
+
+    def test_abandonne_l_attente_a_l_arret_de_l_application(self):
+        self.guard.acquire_manual("docA")
+        step = self._start_waiting_step()
+
+        self.guard.close()
+        step.join(_TIMEOUT)
+
+        assert not step.is_alive()
+        self.mock_sync.assert_not_called()
 
 
 class TestDailySyncJob:

@@ -265,10 +265,13 @@ def _shutdown_background_tasks() -> None:
     """
     Arrêt à la sortie du process : le scheduler d'abord, pour qu'aucun job
     n'enfile pendant l'arrêt, puis le séquenceur, qui n'attend que la synchro
-    en cours (redéploiement pendant une longue file).
+    en cours (redéploiement pendant une longue file). Le garde est fermé avant
+    le séquenceur : une synchro automatique qui attend un document occupé
+    abandonne, au lieu de retarder l'arrêt.
     """
     if scheduler.running:
         scheduler.shutdown(wait=True)
+    sync_manager.guard.close()
     sequencer.shutdown(cancel_pending=True)
     sync_manager.shutdown_series()
 

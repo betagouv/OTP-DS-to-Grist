@@ -3026,3 +3026,25 @@ class TestApiSyncLatestByDocument:
         )
 
         assert response.status_code == 403
+
+
+class TestShutdownBackgroundTasks:
+    """Arrêt de l'application"""
+
+    def test_garde_ferme_avant_d_attendre_le_sequenceur(self):
+        """Une synchro auto en attente d'un document abandonne avant que le
+        séquenceur, qui attend l'étape en cours, ne soit arrêté"""
+        from app import _shutdown_background_tasks
+
+        calls = MagicMock()
+        with (
+            patch("app.scheduler", calls.scheduler),
+            patch("app.sequencer", calls.sequencer),
+            patch("app.sync_manager", calls.sync_manager),
+        ):
+            _shutdown_background_tasks()
+
+        names = [call[0] for call in calls.mock_calls]
+        assert names.index("sync_manager.guard.close") < names.index(
+            "sequencer.shutdown"
+        )
