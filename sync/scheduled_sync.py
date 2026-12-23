@@ -9,6 +9,7 @@ import logging
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.executors.pool import ThreadPoolExecutor
+from typing import Any
 from zoneinfo import ZoneInfo
 
 
@@ -34,6 +35,9 @@ DAILY_SYNC_JOB_ID = "daily_scheduled_sync"
 # Retard toléré au déclenchement du job quotidien (process occupé, mise en
 # veille) : au-delà, l'exécution du jour est abandonnée
 DAILY_SYNC_MISFIRE_GRACE_SECONDS = 3600
+# Attente maximale d'un document occupé par une synchro manuelle : au-delà, la
+# configuration est passée et retentera au prochain créneau
+BUSY_DOCUMENT_WAIT_SECONDS = 30 * 60
 
 # Un seul job quotidien : un seul thread suffit, les synchros elles-mêmes
 # s'exécutent dans le séquenceur
@@ -169,26 +173,73 @@ def _run_scheduled_sync_step(otp_config_id: int, sync_manager: SyncManager) -> N
     donc relus au démarrage de l'étape.
     - Ignore l'étape si le planning a été désactivé ou la configuration
       supprimée depuis la mise en file
+    - Réserve le document Grist pour la durée de la synchro ; s'il est occupé
+      par une synchro manuelle, attend au plus BUSY_DOCUMENT_WAIT_SECONDS, puis
+      relit planning et configuration, qui ont pu changer pendant l'attente
     - Exécute run_synchronization_task avec la configuration à jour
     - Désactive le planning sur EXIT_CODE_EXTERNAL_API_ERROR ; les autres
       codes laissent le planning actif, qui retentera au prochain créneau
     """
+    config = _load_active_config(otp_config_id)
+    if config is None:
+        return
+
+    guard = sync_manager.guard
+    grist_doc_id = config["grist_doc_id"]
+    is_busy = not guard.acquire_auto(grist_doc_id, timeout=0)
+
+    if is_busy:
+        logger.info(
+            f"Document {grist_doc_id} occupé par une autre synchronisation, "
+            f"config {otp_config_id} en attente"
+        )
+        if not guard.acquire_auto(grist_doc_id, timeout=BUSY_DOCUMENT_WAIT_SECONDS):
+            logger.warning(
+                f"Synchronisation planifiée ignorée pour config {otp_config_id} : "
+                f"document {grist_doc_id} toujours occupé, ou arrêt de l'application"
+            )
+            return
+
+    try:
+        if is_busy:
+            config = _load_active_config(otp_config_id)
+            if config is None:
+                return
+            if config["grist_doc_id"] != grist_doc_id:
+                logger.warning(
+                    f"Synchronisation planifiée ignorée pour config {otp_config_id} : "
+                    "document Grist modifié pendant l'attente"
+                )
+                return
+
+        _sync_config(otp_config_id, config, sync_manager)
+    finally:
+        guard.release(grist_doc_id)
+
+
+def _load_active_config(otp_config_id: int) -> dict[str, Any] | None:
+    """Configuration à jour, ou None si elle est supprimée ou son planning désactivé."""
     if not _is_schedule_enabled(otp_config_id):
         logger.info(
             f"Planning désactivé depuis la mise en file pour config {otp_config_id}, "
             "synchronisation ignorée"
         )
-        return
+        return None
 
     try:
-        config = config_manager.load_config_by_id(otp_config_id)
+        return config_manager.load_config_by_id(otp_config_id)
     except ConfigNotFoundError:
         logger.info(
             f"Configuration {otp_config_id} supprimée depuis la mise en file, "
             "synchronisation ignorée"
         )
-        return
+        return None
 
+
+def _sync_config(
+    otp_config_id: int, config: dict[str, Any], sync_manager: SyncManager
+) -> None:
+    """Synchronise la configuration ; désactive son planning sur erreur définitive."""
     logger.info(
         f"Démarrage de la synchronisation planifiée pour config {otp_config_id}"
     )

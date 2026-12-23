@@ -21,15 +21,15 @@ from utils.log import (
     timestamped_error,
 )
 from sync.environment_config import build_environment
-from sync.exceptions import SyncSeriesAlreadyRunningError
 from sync.filters import build_filters_cache_key
+from sync.guard import SyncGuard
 from sync.incremental import (
     dates_to_env,
     dates_to_request,
     last_sync_with_dates,
     needs_full_sync,
 )
-from sync.sequencer import STATUS_PENDING, STATUS_RUNNING, SyncSequencer
+from sync.sequencer import SyncSequencer
 
 from database.models import SyncLog
 from database.session import SessionLocal
@@ -84,7 +84,11 @@ class SyncManager:
     pour les mises à jour en temps réel
     """
 
-    def __init__(self, notify_callback: Callable[..., Any] | None = None):
+    def __init__(
+        self,
+        notify_callback: Callable[..., Any] | None = None,
+        guard: SyncGuard | None = None,
+    ):
         self.tasks = {}
         self.task_counter = 0
         self.notify_callback = notify_callback
@@ -94,6 +98,9 @@ class SyncManager:
         # automatiques (sync.sequencer.sequencer)
         self._series: dict[tuple[str, str], SyncSequencer] = {}
         self._series_lock = threading.Lock()
+        # Verrou par document et plafond des synchros manuelles, partagé avec
+        # la synchro automatique (sync.scheduled_sync)
+        self.guard = guard or SyncGuard()
 
     def notify(self, event_type: str, data: dict[str, Any]) -> None:
         """Méthode publique pour les notifications"""
@@ -106,14 +113,27 @@ class SyncManager:
         auto: bool = False,
         force_full_sync: bool = False,
     ) -> str:
-        """Démarre une nouvelle synchronisation avec la configuration donnée"""
-        return self.start_task(
-            self.run_synchronization_task,
-            server_config,
-            auto=auto,
-            force_full_sync=force_full_sync,
-            config=server_config,
-        )
+        """
+        Démarre une nouvelle synchronisation avec la configuration donnée.
+        Le document est réservé avant le lancement, puis libéré à la fin de
+        la synchro : lève DocumentSyncBusyError si une synchro tourne déjà sur
+        le document, TooManySyncsError si le plafond est atteint.
+        """
+        grist_doc_id = server_config["grist_doc_id"]
+        self.guard.acquire_manual(grist_doc_id)
+        try:
+            return self.start_task(
+                self._run_guarded_sync,
+                grist_doc_id,
+                server_config,
+                auto=auto,
+                force_full_sync=force_full_sync,
+                config=server_config,
+            )
+        except Exception:
+            # Thread non démarré : la synchro ne libérera jamais le document
+            self.guard.release(grist_doc_id)
+            raise
 
     def start_sync_series(
         self, series_key: tuple[str, str], configs: list[dict[str, Any]]
@@ -123,35 +143,21 @@ class SyncManager:
         configurations passent une par une, dans l'ordre, dans une séquence
         propre à la série. Une erreur n'arrête pas les suivantes. Retourne les
         identifiants de tâche, dans l'ordre des configurations.
-        Lève SyncSeriesAlreadyRunningError si une série de la même clé
-        (utilisateur, document) n'est pas terminée.
+        La série réserve le document pour toute sa durée (une seule place dans
+        le plafond) : lève DocumentSyncBusyError si une synchro tourne déjà sur
+        le document, TooManySyncsError si le plafond est atteint.
         """
-        with self._series_lock:
-            current_series = self._series.get(series_key)
-            if current_series and _has_unfinished_steps(current_series):
-                raise SyncSeriesAlreadyRunningError()
+        if not configs:
+            return []
 
-            series = SyncSequencer()
-            self._series[series_key] = series
-
-            task_ids = [
-                self._create_task(status="queued", message="En attente…", config=config)
-                for config in configs
-            ]
-            for task_id, config in zip(task_ids, configs):
-                self._emit_update(task_id)
-                series.enqueue(
-                    otp_config_id=config["otp_config_id"],
-                    grist_doc_id=config["grist_doc_id"],
-                    fn=lambda task_id=task_id, config=config: self._run_queued_task(
-                        task_id, config, task_ids
-                    ),
-                )
-
-            # Le pool exécute encore les étapes en file, puis libère son thread
-            series.shutdown(wait=False)
-
-        return task_ids
+        grist_doc_id = series_key[1]
+        self.guard.acquire_manual(grist_doc_id)
+        try:
+            return self._enqueue_series(series_key, configs, grist_doc_id)
+        except Exception:
+            # Série non lancée : sa dernière étape ne libérera jamais le document
+            self.guard.release(grist_doc_id)
+            raise
 
     def shutdown_series(self) -> None:
         """
@@ -492,29 +498,71 @@ class SyncManager:
 
         return task_id
 
+    def _enqueue_series(
+        self,
+        series_key: tuple[str, str],
+        configs: list[dict[str, Any]],
+        grist_doc_id: str,
+    ) -> list[str]:
+        """Crée la séquence de la série et y enfile une étape par configuration."""
+        with self._series_lock:
+            series = SyncSequencer()
+            self._series[series_key] = series
+
+            task_ids = [
+                self._create_task(status="queued", message="En attente…", config=config)
+                for config in configs
+            ]
+            for task_id, config in zip(task_ids, configs):
+                self._emit_update(task_id)
+                series.enqueue(
+                    otp_config_id=config["otp_config_id"],
+                    grist_doc_id=config["grist_doc_id"],
+                    fn=lambda task_id=task_id, config=config: self._run_queued_task(
+                        task_id, config, task_ids, grist_doc_id
+                    ),
+                )
+
+            # Le pool exécute encore les étapes en file, puis libère son thread
+            series.shutdown(wait=False)
+
+        return task_ids
+
     def _run_queued_task(
-        self, task_id: str, config: dict[str, Any], series_task_ids: list[str]
+        self,
+        task_id: str,
+        config: dict[str, Any],
+        series_task_ids: list[str],
+        grist_doc_id: str,
     ) -> None:
         """
         Exécute, à son tour dans la série, une synchronisation mise en attente.
         Les tâches terminées de la série restent consultables (sync_state)
-        jusqu'à la fin de la dernière, puis sont toutes retirées.
+        jusqu'à la fin de la dernière, puis sont toutes retirées et le
+        document est libéré.
         """
-        self.tasks[task_id].update(
-            {
-                "status": "running",
-                "message": "Initialisation...",
-                "start_time": time.time(),
-            }
-        )
-        self._emit_update(task_id)
-        self._run_task(
-            task_id, self.run_synchronization_task, config, auto=False, keep_task=True
-        )
-
-        if task_id == series_task_ids[-1]:
-            for series_task_id in series_task_ids:
-                self._remove_task(series_task_id)
+        is_last = task_id == series_task_ids[-1]
+        try:
+            self.tasks[task_id].update(
+                {
+                    "status": "running",
+                    "message": "Initialisation...",
+                    "start_time": time.time(),
+                }
+            )
+            self._emit_update(task_id)
+            self._run_task(
+                task_id,
+                self.run_synchronization_task,
+                config,
+                auto=False,
+                keep_task=True,
+            )
+        finally:
+            if is_last:
+                for series_task_id in series_task_ids:
+                    self._remove_task(series_task_id)
+                self.guard.release(grist_doc_id)
 
     def _run_task(
         self,
@@ -568,6 +616,15 @@ class SyncManager:
         finally:
             if not keep_task:
                 self._remove_task(task_id)
+
+    def _run_guarded_sync(
+        self, grist_doc_id: str, config: dict[str, Any], **kwargs: Any
+    ) -> dict[str, Any]:
+        """Synchro manuelle, qui libère le document réservé par start_sync à la fin."""
+        try:
+            return self.run_synchronization_task(config, **kwargs)
+        finally:
+            self.guard.release(grist_doc_id)
 
     def _remove_task(self, task_id: str) -> None:
         """Oublie une tâche terminée."""
@@ -707,13 +764,6 @@ def _access_refusal(config: dict[str, Any]) -> tuple[str, int] | None:
             )
 
     return None
-
-
-def _has_unfinished_steps(series: SyncSequencer) -> bool:
-    """Indique si une série a encore des étapes en attente ou en cours."""
-    return any(
-        step["status"] in (STATUS_PENDING, STATUS_RUNNING) for step in series.snapshot()
-    )
 
 
 def _timestamped_error(message: str) -> dict[str, str]:

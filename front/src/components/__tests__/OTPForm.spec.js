@@ -1251,6 +1251,26 @@ describe('Sync action', () => {
     expect(wrapper.vm.actionErrors[0]).toBe('Erreur lors de la synchronisation')
   })
 
+  it('shows the server message when handleSync is refused', async () => {
+    globalThis.fetch.mockReset()
+    globalThis.fetch.mockResolvedValue({
+      ok: false,
+      status: 409,
+      json: async () => ({
+        success: false,
+        message: 'Une synchronisation est déjà en cours sur ce document Grist. Réessayez quand elle sera terminée.'
+      })
+    })
+
+    wrapper.getComponent(DNFormSection).vm.$emit('sync', 0)
+    await new Promise(process.nextTick)
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.vm.actionErrors[0]).toBe(
+      'Une synchronisation est déjà en cours sur ce document Grist. Réessayez quand elle sera terminée.'
+    )
+  })
+
   it('passes the démarche number of the synced section to useSyncTask', async () => {
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,

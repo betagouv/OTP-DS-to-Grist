@@ -25,7 +25,7 @@ from grist.service_account import ResolvedGristKey
 from security.exceptions import WidgetTokenInvalidError, WidgetTokenUnavailableError
 from utils.exceptions import OTPExternalAPIError
 from sync.scheduled_sync import DAILY_SYNC_JOB_ID
-from sync.exceptions import SyncSeriesAlreadyRunningError
+from sync.exceptions import DocumentSyncBusyError, TooManySyncsError
 from tests.python.integration.conftest import DEFAULT_IDENTITY, FAKE_VITE_JS
 
 
@@ -806,6 +806,39 @@ class TestEndpoints:
         assert response.status_code == 400
         assert json.loads(response.data)["success"] is False
         mock_start.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "error, status",
+        [(DocumentSyncBusyError(), 409), (TooManySyncsError(), 429)],
+    )
+    @patch.object(sync_manager, "start_sync")
+    @patch.object(ConfigManager, "load_config_by_id")
+    def test_api_start_sync_refusee_par_le_garde(
+        self, mock_load, mock_start, client, error, status
+    ):
+        """Document déjà en cours de synchro (409) ou plafond atteint (429) :
+        refus avec le message du garde"""
+        mock_load.return_value = {
+            "otp_config_id": 123,
+            "ds_api_token": "token",
+            "demarche_number": "123",
+            "grist_api_key": "key",
+            "grist_base_url": "https://grist.example.com/api",
+            "grist_doc_id": "docA",
+            "grist_user_id": "userA",
+        }
+        mock_start.side_effect = error
+
+        response = client.post(
+            "/api/sync?otp_config_id=123",
+            data=json.dumps({}),
+            content_type="application/json",
+        )
+
+        assert response.status_code == status
+        data = json.loads(response.data)
+        assert data["success"] is False
+        assert data["message"] == str(error)
 
 
 class TestApiConfigResolveGristKey:
@@ -2657,8 +2690,8 @@ class TestApiStartSyncAll:
 
     @patch.object(sync_manager, "start_sync_series")
     def test_series_already_running(self, mock_start_series, client):
-        """Une série déjà en cours pour cet utilisateur et ce document : 409"""
-        mock_start_series.side_effect = SyncSeriesAlreadyRunningError()
+        """Une synchro déjà en cours sur le document : 409"""
+        mock_start_series.side_effect = DocumentSyncBusyError()
 
         response = client.post("/api/sync/all")
 
@@ -2666,7 +2699,22 @@ class TestApiStartSyncAll:
         data = json.loads(response.data)
         assert data["success"] is False
         assert data["message"] == (
-            "Une synchronisation de toutes les démarches est déjà en cours"
+            "Une synchronisation est déjà en cours sur ce document Grist. "
+            "Réessayez quand elle sera terminée."
+        )
+
+    @patch.object(sync_manager, "start_sync_series")
+    def test_series_too_many_syncs(self, mock_start_series, client):
+        """Plafond de synchros simultanées atteint : 429"""
+        mock_start_series.side_effect = TooManySyncsError()
+
+        response = client.post("/api/sync/all")
+
+        assert response.status_code == 429
+        data = json.loads(response.data)
+        assert data["success"] is False
+        assert data["message"] == (
+            "Trop de synchronisations en cours. Réessayez dans quelques minutes."
         )
 
     @patch.object(sync_manager, "start_sync_series")
@@ -2978,3 +3026,25 @@ class TestApiSyncLatestByDocument:
         )
 
         assert response.status_code == 403
+
+
+class TestShutdownBackgroundTasks:
+    """Arrêt de l'application"""
+
+    def test_garde_ferme_avant_d_attendre_le_sequenceur(self):
+        """Une synchro auto en attente d'un document abandonne avant que le
+        séquenceur, qui attend l'étape en cours, ne soit arrêté"""
+        from app import _shutdown_background_tasks
+
+        calls = MagicMock()
+        with (
+            patch("app.scheduler", calls.scheduler),
+            patch("app.sequencer", calls.sequencer),
+            patch("app.sync_manager", calls.sync_manager),
+        ):
+            _shutdown_background_tasks()
+
+        names = [call[0] for call in calls.mock_calls]
+        assert names.index("sync_manager.guard.close") < names.index(
+            "sequencer.shutdown"
+        )

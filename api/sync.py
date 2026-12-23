@@ -4,7 +4,7 @@ Chaque route est protégée par le hook d'authentification de l'application
 (jeton widget validé par Grist, accès éditeur requis).
 """
 
-from flask import Blueprint, g, jsonify, request
+from flask import Blueprint, Response, g, jsonify, request
 from sqlalchemy import func, select
 
 from api.shared import config_manager, mark_configs_used, sync_manager
@@ -13,10 +13,10 @@ from configuration.exceptions import ConfigNotFoundError
 from database.models import SyncLog
 from database.session import SessionLocal
 from security.widget_auth import request_authorized_config
-from sync.exceptions import SyncSeriesAlreadyRunningError
+from sync.exceptions import DocumentSyncBusyError, TooManySyncsError
 from sync.sync_manager import missing_sync_fields
 from utils.formatter import to_local_iso
-from utils.log import full_message_of, log_error
+from utils.log import full_message_of, log, log_error
 
 sync_routes = Blueprint("sync", __name__, url_prefix="/api/sync")
 
@@ -198,6 +198,10 @@ def start_sync():
 
     except ConfigNotFoundError:
         raise
+    except DocumentSyncBusyError:
+        return _sync_refused_response(DocumentSyncBusyError.MESSAGE, 409)
+    except TooManySyncsError:
+        return _sync_refused_response(TooManySyncsError.MESSAGE, 429)
     except Exception as e:
         log_error(f"Erreur lors du démarrage de la synchronisation: {full_message_of(e)}")
         return jsonify({"success": False, "message": "Erreur interne du serveur"}), 500
@@ -248,15 +252,25 @@ def start_sync_all():
             }
         )
 
-    except SyncSeriesAlreadyRunningError:
-        return jsonify(
-            {
-                "success": False,
-                "message": "Une synchronisation de toutes les démarches est déjà en cours",
-            }
-        ), 409
+    except DocumentSyncBusyError:
+        return _sync_refused_response(DocumentSyncBusyError.MESSAGE, 409)
+    except TooManySyncsError:
+        return _sync_refused_response(TooManySyncsError.MESSAGE, 429)
     except Exception as e:
         log_error(
             f"Erreur lors du démarrage de la synchronisation de toutes les démarches: {full_message_of(e)}"
         )
         return jsonify({"success": False, "message": "Erreur interne du serveur"}), 500
+
+
+# --- Helpers privés ---
+
+
+def _sync_refused_response(message: str, status: int) -> tuple[Response, int]:
+    """
+    Refus de lancer une synchro : 409 si le document est déjà en cours de
+    synchro, 429 si le plafond de synchros simultanées est atteint. Le message
+    est une constante, jamais le texte de l'exception levée.
+    """
+    log(f"Synchronisation refusée ({status}) : {message}")
+    return jsonify({"success": False, "message": message}), status
