@@ -262,8 +262,9 @@ def extract_field_value(
     elif typename == "TextChamp":
         value = champ.get("stringValue", "")
 
-    elif typename == "CommuneChamp":
-        commune = champ.get("commune", {})
+    elif typename == "CommuneChamp" and champ.get("commune"):
+        # Commune nulle côté DN (champ non rempli) : on retombe sur stringValue
+        commune = champ["commune"]
         commune_name = commune.get("name", "")
         commune_code = commune.get("code", "")
         departement = champ.get("departement", {})
