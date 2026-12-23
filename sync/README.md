@@ -15,6 +15,23 @@ En cas d'échec du sous-processus, le message présenté à l'utilisateur est
 volontairement court : les tracebacks Python et le stderr complet sont filtrés
 du résumé (et bornés en longueur), le détail restant dans les logs de la tâche.
 
+## Synchros simultanées
+
+`SyncGuard` (`sync/guard.py`) limite les synchros qui tournent en même temps,
+pour tous les chemins (manuelle, « Tout synchroniser », automatique) :
+
+- une seule synchro à la fois par document Grist, toutes démarches
+  confondues : deux runs sur les mêmes tables créeraient des doublons, et Grist
+  plafonne les requêtes concurrentes par document ;
+- au plus `MAX_CONCURRENT_MANUAL_SYNCS` synchros lancées à la main en même
+  temps (défaut 3). Une série « Tout synchroniser » compte pour une place et
+  garde le document jusqu'à sa dernière démarche.
+
+Une synchro manuelle refusée répond tout de suite : 409 si le document est
+occupé, 429 si le plafond est atteint. L'état est en mémoire, valable pour un
+seul process : avec plusieurs conteneurs, il faudrait un verrou partagé (ex.
+advisory lock PostgreSQL).
+
 ## Synchronisation automatique
 
 Un job quotidien unique (APScheduler), à `SYNC_HOUR:SYNC_MINUTE` dans le fuseau

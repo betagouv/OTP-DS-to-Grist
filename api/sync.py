@@ -13,10 +13,10 @@ from configuration.exceptions import ConfigNotFoundError
 from database.models import SyncLog
 from database.session import SessionLocal
 from security.widget_auth import request_authorized_config
-from sync.exceptions import SyncSeriesAlreadyRunningError
+from sync.exceptions import DocumentSyncBusyError, TooManySyncsError
 from sync.sync_manager import missing_sync_fields
 from utils.formatter import to_local_iso
-from utils.log import full_message_of, log_error
+from utils.log import full_message_of, log, log_error
 
 sync_routes = Blueprint("sync", __name__, url_prefix="/api/sync")
 
@@ -198,6 +198,8 @@ def start_sync():
 
     except ConfigNotFoundError:
         raise
+    except (DocumentSyncBusyError, TooManySyncsError) as e:
+        return _sync_refused_response(e)
     except Exception as e:
         log_error(f"Erreur lors du démarrage de la synchronisation: {full_message_of(e)}")
         return jsonify({"success": False, "message": "Erreur interne du serveur"}), 500
@@ -248,15 +250,23 @@ def start_sync_all():
             }
         )
 
-    except SyncSeriesAlreadyRunningError:
-        return jsonify(
-            {
-                "success": False,
-                "message": "Une synchronisation de toutes les démarches est déjà en cours",
-            }
-        ), 409
+    except (DocumentSyncBusyError, TooManySyncsError) as e:
+        return _sync_refused_response(e)
     except Exception as e:
         log_error(
             f"Erreur lors du démarrage de la synchronisation de toutes les démarches: {full_message_of(e)}"
         )
         return jsonify({"success": False, "message": "Erreur interne du serveur"}), 500
+
+
+# --- Helpers privés ---
+
+
+def _sync_refused_response(error: DocumentSyncBusyError | TooManySyncsError):
+    """
+    Refus de lancer une synchro : 409 si le document est déjà en cours de
+    synchro, 429 si le plafond de synchros simultanées est atteint.
+    """
+    status = 409 if isinstance(error, DocumentSyncBusyError) else 429
+    log(f"Synchronisation refusée ({status}) : {error}")
+    return jsonify({"success": False, "message": str(error)}), status

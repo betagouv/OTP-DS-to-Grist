@@ -3,11 +3,12 @@
 import pytest
 
 from sync.exceptions import (
+    DocumentSyncBusyError,
     OTPSyncException,
     SyncEnvConfigError,
     SyncLogValuesParseError,
-    SyncSeriesAlreadyRunningError,
     SyncTaskError,
+    TooManySyncsError,
 )
 from utils.exceptions import OTPException, OTPRuntimeError, OTPValueError
 
@@ -18,7 +19,8 @@ class TestHierarchy:
     def test_domain_classes_inherit_from_domain_root(self):
         for cls in (
             SyncLogValuesParseError,
-            SyncSeriesAlreadyRunningError,
+            DocumentSyncBusyError,
+            TooManySyncsError,
             SyncTaskError,
             SyncEnvConfigError,
         ):
@@ -39,7 +41,7 @@ class TestCatch:
 
     def test_otp_exception_catches_sync_errors(self):
         with pytest.raises(OTPException):
-            raise SyncSeriesAlreadyRunningError()
+            raise DocumentSyncBusyError()
 
     def test_domain_root_catches_sync_errors(self):
         with pytest.raises(OTPSyncException):

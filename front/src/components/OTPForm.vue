@@ -211,8 +211,8 @@ const handleSync = async (index, { forceFullSync = false } = {}) => {
     const result = await api.startSync(otpConfigIdToSync, { forceFullSync })
     setCurrentTaskId(result.task_id, configs.value[index].demarche_number)
     activeDnAccordion.value = -1
-  } catch {
-    actionErrors.value[index] = 'Erreur lors de la synchronisation'
+  } catch (e) {
+    actionErrors.value[index] = e.serverMessage ?? 'Erreur lors de la synchronisation'
   }
 }
 

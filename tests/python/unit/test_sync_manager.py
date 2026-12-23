@@ -30,7 +30,8 @@ from grist.exceptions import (
 )
 from sync.filters import build_filters_cache_key
 from utils.log import SYNC_ERRORS_PREFIX
-from sync.exceptions import SyncSeriesAlreadyRunningError
+from sync.exceptions import DocumentSyncBusyError, TooManySyncsError
+from sync.guard import SyncGuard
 from sync.sync_manager import (
     SyncManager,
     missing_sync_fields,
@@ -322,15 +323,17 @@ class TestSyncManager:
 
     def test_start_sync_calls_start_task(self):
         """
-        Test que start_sync appelle bien start_task avec la bonne fonction
+        Test que start_sync appelle bien start_task avec la synchro gardée,
+        qui libère le document réservé à la fin
         """
-        server_config = {"test": "config"}
+        server_config = {"test": "config", "grist_doc_id": "docA"}
 
         with patch.object(self.manager, "start_task") as mock_start_task:
             self.manager.start_sync(server_config)
 
             mock_start_task.assert_called_once_with(
-                self.manager.run_synchronization_task,
+                self.manager._run_guarded_sync,
+                "docA",
                 server_config,
                 auto=False,
                 force_full_sync=False,
@@ -1876,6 +1879,105 @@ def _series_config(otp_config_id):
     return {"otp_config_id": otp_config_id, "grist_doc_id": "docA"}
 
 
+class TestStartSyncGuard:
+    """start_sync et start_sync_series : réservation et libération du document"""
+
+    def setup_method(self):
+        self.guard = SyncGuard(max_manual_syncs=1)
+        self.manager = SyncManager(notify_callback=MagicMock(), guard=self.guard)
+
+    def _document_free(self, grist_doc_id):
+        try:
+            self.guard.acquire_manual(grist_doc_id)
+        except (DocumentSyncBusyError, TooManySyncsError):
+            return False
+        self.guard.release(grist_doc_id)
+        return True
+
+    @pytest.mark.parametrize(
+        "outcome", [{"success": True}, {"success": False}, RuntimeError("boom")]
+    )
+    def test_start_sync_libere_le_document_en_fin_de_synchro(self, outcome):
+        """Succès, échec ou exception : le document est libéré"""
+        release = threading.Event()
+
+        def fake_sync(config, **_kwargs):
+            release.wait(_SERIES_TIMEOUT)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+        with patch.object(self.manager, "run_synchronization_task", fake_sync):
+            task_id = self.manager.start_sync({"grist_doc_id": "docA"})
+            assert not self._document_free("docA")
+
+            release.set()
+            _wait_until(lambda: task_id not in self.manager.tasks)
+
+        _wait_until(lambda: self._document_free("docA"))
+
+    def test_start_sync_refusee_sans_lancer_de_tache(self):
+        self.guard.acquire_manual("docA")
+
+        with patch.object(self.manager, "start_task") as mock_start_task:
+            with pytest.raises(DocumentSyncBusyError):
+                self.manager.start_sync({"grist_doc_id": "docA"})
+
+        mock_start_task.assert_not_called()
+
+    def test_start_sync_refusee_au_dela_du_plafond(self):
+        self.guard.acquire_manual("docB")
+
+        with patch.object(self.manager, "start_task") as mock_start_task:
+            with pytest.raises(TooManySyncsError):
+                self.manager.start_sync({"grist_doc_id": "docA"})
+
+        mock_start_task.assert_not_called()
+
+    def test_start_sync_libere_si_le_lancement_echoue(self):
+        with patch.object(self.manager, "start_task", side_effect=RuntimeError()):
+            with pytest.raises(RuntimeError):
+                self.manager.start_sync({"grist_doc_id": "docA"})
+
+        assert self._document_free("docA")
+
+    def test_serie_reserve_le_document_jusqu_a_la_derniere_demarche(self):
+        """Une série occupe une seule place, du début à la fin"""
+        release_last = threading.Event()
+        ran = []
+
+        def fake_sync(config, **_kwargs):
+            ran.append(config["otp_config_id"])
+            if config["otp_config_id"] == 3:
+                release_last.wait(_SERIES_TIMEOUT)
+            return {"success": True}
+
+        with patch.object(self.manager, "run_synchronization_task", fake_sync):
+            task_ids = self.manager.start_sync_series(
+                _SERIES_KEY, [_series_config(1), _series_config(2), _series_config(3)]
+            )
+            _wait_until(lambda: ran == [1, 2, 3])
+            assert not self._document_free("docA")
+
+            release_last.set()
+            _wait_until(
+                lambda: all(task_id not in self.manager.tasks for task_id in task_ids)
+            )
+
+        _wait_until(lambda: self._document_free("docA"))
+
+    def test_serie_libere_si_la_mise_en_file_echoue(self):
+        with patch.object(self.manager, "_enqueue_series", side_effect=RuntimeError()):
+            with pytest.raises(RuntimeError):
+                self.manager.start_sync_series(_SERIES_KEY, [_series_config(1)])
+
+        assert self._document_free("docA")
+
+    def test_serie_vide_ne_reserve_rien(self):
+        assert self.manager.start_sync_series(_SERIES_KEY, []) == []
+        assert self._document_free("docA")
+
+
 class TestStartSyncSeries:
     """Série « Tout synchroniser » : une séquence propre, une démarche à la fois."""
 
@@ -1967,7 +2069,7 @@ class TestStartSyncSeries:
         with patch.object(self.manager, "run_synchronization_task", fake_sync):
             self.manager.start_sync_series(_SERIES_KEY, [_series_config(1)])
 
-            with pytest.raises(SyncSeriesAlreadyRunningError):
+            with pytest.raises(DocumentSyncBusyError):
                 self.manager.start_sync_series(_SERIES_KEY, [_series_config(2)])
 
             release.set()
@@ -1978,8 +2080,8 @@ class TestStartSyncSeries:
             )
             _wait_until(lambda: self._all_tasks_finished(new_task_ids))
 
-    def test_series_of_other_user_or_document_is_independent(self):
-        """Les séries de deux utilisateurs ou documents différents tournent en parallèle"""
+    def test_series_of_other_document_is_independent(self):
+        """Les séries de deux documents différents tournent en parallèle"""
         release = threading.Event()
         started = []
 
@@ -1992,17 +2094,30 @@ class TestStartSyncSeries:
             first = self.manager.start_sync_series(
                 ("userA", "docA"), [_series_config(1)]
             )
-            other_user = self.manager.start_sync_series(
-                ("userB", "docA"), [_series_config(2)]
-            )
             other_doc = self.manager.start_sync_series(
-                ("userA", "docB"), [_series_config(3)]
+                ("userA", "docB"), [{"otp_config_id": 3, "grist_doc_id": "docB"}]
             )
-            _wait_until(lambda: sorted(started) == [1, 2, 3])
+            _wait_until(lambda: sorted(started) == [1, 3])
             release.set()
-            _wait_until(
-                lambda: self._all_tasks_finished(first + other_user + other_doc)
+            _wait_until(lambda: self._all_tasks_finished(first + other_doc))
+
+    def test_series_of_other_user_on_same_document_refused(self):
+        """Un autre utilisateur ne peut pas lancer de série sur un document en
+        cours de synchro : deux runs sur les mêmes tables créeraient des doublons"""
+        release = threading.Event()
+
+        def fake_sync(config, **_kwargs):
+            release.wait(_SERIES_TIMEOUT)
+            return {"success": True}
+
+        with patch.object(self.manager, "run_synchronization_task", fake_sync):
+            first = self.manager.start_sync_series(
+                ("userA", "docA"), [_series_config(1)]
             )
+            with pytest.raises(DocumentSyncBusyError):
+                self.manager.start_sync_series(("userB", "docA"), [_series_config(2)])
+            release.set()
+            _wait_until(lambda: self._all_tasks_finished(first))
 
     def test_shutdown_series_cancels_pending_configs(self):
         """À l'arrêt, la synchro en cours est attendue, les suivantes sont annulées"""

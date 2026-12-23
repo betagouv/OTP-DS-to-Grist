@@ -11,8 +11,23 @@ class SyncLogValuesParseError(OTPSyncException):
     """Valeurs de fin de sync présentes dans la sortie mais illisibles."""
 
 
-class SyncSeriesAlreadyRunningError(OTPSyncException):
-    """Une série de synchronisations est déjà en cours pour cet utilisateur et ce document."""
+class DocumentSyncBusyError(OTPSyncException):
+    """Une synchronisation tourne déjà sur ce document Grist."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Une synchronisation est déjà en cours sur ce document Grist. "
+            "Réessayez quand elle sera terminée."
+        )
+
+
+class TooManySyncsError(OTPSyncException):
+    """Plafond de synchronisations manuelles simultanées atteint."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Trop de synchronisations en cours. Réessayez dans quelques minutes."
+        )
 
 
 class SyncTaskError(OTPSyncException, OTPRuntimeError):
