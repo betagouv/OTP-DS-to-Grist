@@ -48,7 +48,8 @@ définir :
 * `TZ` : fuseau horaire système du conteneur (ex: `TZ=Europe/Paris`)
 * `SYNC_TZ` : fuseau horaire utilisé pour planifier la synchronisation
   automatique (défaut `Europe/Paris`)
-* `SYNC_HOUR` : heure de la synchronisation quotidienne (0-23)
+* `SYNC_HOUR` : heure(s) de la synchronisation quotidienne (0-23), séparées par
+  des virgules pour plusieurs passages par jour (ex. `0,12` : minuit et midi)
 * `SYNC_MINUTE` : minute de la synchronisation quotidienne (0-59)
 
 ### Migrations de la base de données

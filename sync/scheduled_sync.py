@@ -20,6 +20,7 @@ from configuration.exceptions import ConfigNotFoundError
 from sync.sequencer import sequencer
 from sync.sync_manager import SyncManager
 from utils.constants import EXIT_CODE_EXTERNAL_API_ERROR
+from utils.exceptions import OTPValueError
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +28,35 @@ load_dotenv()
 
 from utils.constants import DATABASE_URL
 
-SYNC_HOUR = int(os.getenv("SYNC_HOUR", "0"))
+
+def parse_sync_hours(value: str) -> list[int]:
+    """
+    Heures de la synchro automatique, lues depuis SYNC_HOUR : une heure
+    (« 0 ») ou plusieurs séparées par des virgules (« 0,12 » : minuit et midi).
+    Renvoie les heures triées, sans doublon ; lève OTPValueError hors 0-23.
+    """
+    try:
+        hours = sorted({int(part) for part in value.split(",") if part.strip()})
+    except ValueError:
+        hours = []
+
+    if not hours or hours[0] < 0 or hours[-1] > 23:
+        raise OTPValueError(
+            f"SYNC_HOUR invalide : {value!r} (attendu : 0-23, ex. 0,12)"
+        )
+
+    return hours
+
+
+def format_sync_times(hours: list[int], minute: int, sep: str = "h") -> str:
+    """Horaires lisibles : « 00h00 », ou « 00h00 et 12h00 » pour plusieurs heures."""
+    times = [f"{hour:02d}{sep}{minute:02d}" for hour in hours]
+    if len(times) == 1:
+        return times[0]
+    return f"{', '.join(times[:-1])} et {times[-1]}"
+
+
+SYNC_HOURS = parse_sync_hours(os.getenv("SYNC_HOUR", "0"))
 SYNC_MINUTE = int(os.getenv("SYNC_MINUTE", "0"))
 SYNC_TZ = os.getenv("SYNC_TZ", "Europe/Paris")
 
@@ -91,7 +120,8 @@ def scheduled_sync_job(otp_config_id: int, sync_manager: SyncManager) -> None:
 
 def daily_sync_job(sync_manager: SyncManager) -> None:
     """
-    Job quotidien unique, déclenché à SYNC_HOUR:SYNC_MINUTE (timezone SYNC_TZ) :
+    Job unique, déclenché chaque jour à chacune des heures SYNC_HOURS, à la
+    minute SYNC_MINUTE (timezone SYNC_TZ) :
     enfile dans le séquenceur chaque configuration dont le planning est activé.
     Les plannings sont lus à chaque exécution : une activation ou une
     désactivation est prise en compte sans recharger le scheduler. Une
@@ -112,11 +142,16 @@ def daily_sync_job(sync_manager: SyncManager) -> None:
 
 
 def register_daily_sync_job(sync_manager: SyncManager) -> None:
-    """Programme le job quotidien unique ; un job déjà programmé est remplacé."""
+    """
+    Programme le job unique, déclenché à chacune des heures SYNC_HOURS ;
+    un job déjà programmé est remplacé.
+    """
     scheduler.add_job(
         func=daily_sync_job,
         trigger=CronTrigger(
-            hour=SYNC_HOUR, minute=SYNC_MINUTE, timezone=ZoneInfo(SYNC_TZ)
+            hour=",".join(str(hour) for hour in SYNC_HOURS),
+            minute=SYNC_MINUTE,
+            timezone=ZoneInfo(SYNC_TZ),
         ),
         args=[sync_manager],
         id=DAILY_SYNC_JOB_ID,
@@ -128,7 +163,7 @@ def register_daily_sync_job(sync_manager: SyncManager) -> None:
     )
     logger.info(
         f"Synchronisation quotidienne programmée à "
-        f"{SYNC_HOUR:02d}:{SYNC_MINUTE:02d} ({SYNC_TZ})"
+        f"{format_sync_times(SYNC_HOURS, SYNC_MINUTE, ':')} ({SYNC_TZ})"
     )
 
 

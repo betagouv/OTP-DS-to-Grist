@@ -307,7 +307,7 @@ watch(() => props.existingConfig, async (config) => {
         :name="`auto_sync_enabled-${index}`"
         :model-value="scheduleToggle"
         :disabled="scheduleLoading"
-        label="Synchroniser automatiquement chaque nuit"
+        label="Synchroniser automatiquement chaque jour"
         no-text
         :hint="scheduleEnabled && nextRunLabel ? `Prochaine synchronisation : ${nextRunLabel}` : ''"
         class="fr-mb-3w"

@@ -5,6 +5,7 @@ import pytest
 
 from sync.exceptions import DocumentSyncBusyError
 from sync.guard import SyncGuard
+from utils.exceptions import OTPValueError
 
 _TIMEOUT = 5.0
 
@@ -520,7 +521,7 @@ class TestRegisterDailySyncJob:
     def test_un_seul_job_a_l_heure_configuree(self):
         from sync.scheduled_sync import (
             DAILY_SYNC_JOB_ID,
-            SYNC_HOUR,
+            SYNC_HOURS,
             SYNC_MINUTE,
             daily_sync_job,
             register_daily_sync_job,
@@ -540,5 +541,54 @@ class TestRegisterDailySyncJob:
         assert kwargs["replace_existing"] is True
         assert kwargs["coalesce"] is True
         assert kwargs["misfire_grace_time"] > 1
-        assert _trigger_value(kwargs["trigger"], "hour") == SYNC_HOUR
+        assert _trigger_value(kwargs["trigger"], "hour") == SYNC_HOURS[0]
         assert _trigger_value(kwargs["trigger"], "minute") == SYNC_MINUTE
+
+
+class TestSyncHours:
+    """Tests pour parse_sync_hours, format_sync_times et le job à plusieurs heures"""
+
+    def test_une_heure(self):
+        from sync.scheduled_sync import parse_sync_hours
+
+        assert parse_sync_hours("0") == [0]
+
+    def test_plusieurs_heures_triees_sans_doublon(self):
+        from sync.scheduled_sync import parse_sync_hours
+
+        assert parse_sync_hours(" 12, 0,12 ") == [0, 12]
+
+    @pytest.mark.parametrize("value", ["", "24", "-1", "midi", "0;12"])
+    def test_valeur_invalide(self, value):
+        from sync.scheduled_sync import parse_sync_hours
+
+        with pytest.raises(OTPValueError, match="SYNC_HOUR invalide"):
+            parse_sync_hours(value)
+
+    def test_format_une_et_plusieurs_heures(self):
+        from sync.scheduled_sync import format_sync_times
+
+        assert format_sync_times([0], 0) == "00h00"
+        assert format_sync_times([0, 12], 0) == "00h00 et 12h00"
+        assert format_sync_times([6, 12, 18], 30, ":") == "06:30, 12:30 et 18:30"
+
+    @patch("sync.scheduled_sync.SYNC_MINUTE", 0)
+    @patch("sync.scheduled_sync.SYNC_HOURS", [0, 12])
+    def test_job_declenche_a_minuit_et_midi(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        from sync.scheduled_sync import register_daily_sync_job
+
+        mock_scheduler = MagicMock()
+        with patch("sync.scheduled_sync.scheduler", mock_scheduler):
+            register_daily_sync_job(MagicMock())
+
+        trigger = mock_scheduler.add_job.call_args.kwargs["trigger"]
+        paris = ZoneInfo("Europe/Paris")
+        now = datetime(2026, 12, 20, 0, 30, tzinfo=paris)
+        first = trigger.get_next_fire_time(None, now)
+        second = trigger.get_next_fire_time(first, first.replace(minute=1))
+
+        assert (first.hour, first.minute) == (12, 0)
+        assert (second.day, second.hour) == (21, 0)
