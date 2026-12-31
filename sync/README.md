@@ -35,9 +35,11 @@ conteneurs, il faudrait un verrou partagé (ex. advisory lock PostgreSQL).
 
 ## Synchronisation automatique
 
-Un job quotidien unique (APScheduler), à `SYNC_HOUR:SYNC_MINUTE` dans le fuseau
-`SYNC_TZ` (par défaut 00:00, Europe/Paris), met en file toutes les
-configurations dont le planning est activé. Le séquenceur les exécute ensuite
+Un job unique (APScheduler), déclenché chaque jour à `SYNC_HOUR:SYNC_MINUTE` dans
+le fuseau `SYNC_TZ` (par défaut 00:00, Europe/Paris), met en file toutes les
+configurations dont le planning est activé. `SYNC_HOUR` accepte plusieurs heures
+séparées par des virgules (`0,12` : minuit et midi) ; une configuration encore
+en file ou en cours n'est pas enfilée une seconde fois. Le séquenceur les exécute ensuite
 une par une, dans l'ordre d'arrivée, quel que soit leur document Grist : il n'y
 a pas de file par document, une seule file globale.
 

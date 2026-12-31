@@ -1807,7 +1807,7 @@ class TestErrorHandling:
             assert mock_schedule.enabled is False
 
     @patch("sync.scheduled_sync.SYNC_MINUTE", 0)
-    @patch("sync.scheduled_sync.SYNC_HOUR", 11)
+    @patch("sync.scheduled_sync.SYNC_HOURS", [11])
     def test_register_daily_sync_job(self):
         """Un seul job quotidien, à l'heure configurée, pour toutes les configs"""
         from sync.scheduled_sync import register_daily_sync_job, scheduler
