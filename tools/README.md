@@ -41,3 +41,32 @@ Sans `--app`, la base locale (`DATABASE_URL`) est interrogée. Avec `--app <inst
 l'outil ouvre lui-même un tunnel `scalingo db-tunnel` vers la base de l'instance et le
 referme à la fin. La connexion est en lecture seule : toute écriture est refusée
 par PostgreSQL. La CLI `scalingo` doit être installée et authentifiée.
+
+## `poe reencrypt`
+
+Rechiffre les secrets des configurations (`ds_api_token`, `grist_api_key` de
+`otp_configurations`) d'une instance Scalingo : ancienne clé → nouvelle clé.
+**C'est le seul outil de ce dossier en écriture** (`inspect` reste en lecture seule :
+le tunnel n'est qu'une connexion, le mode lecture seule est imposé par `inspect` via
+`default_transaction_read_only=on`, pas par la base).
+
+Les clés sont passées uniquement par l'environnement, jamais en argument de commande
+(elles ne doivent pas finir dans l'historique shell) :
+
+```
+ENCRYPTION_KEY_OLD=<clé en vigueur sur l'instance>   # dashboard Scalingo, onglet Environment
+ENCRYPTION_KEY_NEW=<nouvelle clé>                     # poe generate-encryption-key
+```
+
+Procédure de rotation de `ENCRYPTION_KEY` sur une instance :
+
+1. En mode écriture, l'outil crée d'abord lui-même un dump `backup_<app>_<AAAAMMJJ-HHMMSS>.dump`
+   à la racine du projet (ignoré par git, voir `.gitignore`) et abandonne sans rien modifier
+   si le backup échoue. En `--dry-run`/`--verify-new` (lecture seule), aucun backup n'est créé.
+2. Mise en maintenance : `scalingo -a <app> scale web=0` (le scheduler tourne dans le process web).
+3. `poe reencrypt --app <instance> --dry-run` — tout doit être lisible (`champs_illisibles=0`).
+4. `poe reencrypt --app <instance>` — applique le re-chiffrement.
+5. Swap de la variable `ENCRYPTION_KEY` dans le dashboard Scalingo, puis `scalingo -a <app> scale web=1`.
+6. `poe reencrypt --app <instance> --verify-new` — tout doit être lisible avec la nouvelle clé.
+
+Seuls des compteurs sont affichés, jamais les valeurs des secrets.
