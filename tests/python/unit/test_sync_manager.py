@@ -12,6 +12,8 @@ Ces tests couvrent l'ensemble des fonctionnalités de la classe :
 import json
 import os
 import re
+import subprocess
+import sys
 import threading
 import time
 from datetime import datetime, timezone
@@ -29,9 +31,15 @@ from grist.exceptions import (
     GristUnavailableError,
 )
 from sync.filters import build_filters_cache_key
+from utils.constants import EXIT_CODE_EXTERNAL_API_ERROR
 from utils.log import SYNC_ERRORS_PREFIX
-from sync.exceptions import DocumentSyncBusyError, TooManySyncsError
+from sync.exceptions import (
+    DocumentSyncBusyError,
+    SyncDurationExceededError,
+    TooManySyncsError,
+)
 from sync.guard import SyncGuard
+from sync.process_watch import SYNC_MAX_DURATION_MINUTES, ProcessWatch
 from sync.sync_manager import (
     SyncManager,
     missing_sync_fields,
@@ -58,6 +66,11 @@ def create_mock_process(stdout_text, stderr_text="", returncode=0):
 
 def _ignore_progress(_progress: float, _message: str) -> None:
     """Callback de progression sans effet, pour les tests qui ne l'observent pas."""
+
+
+def _short_watch(seconds):
+    """ProcessWatch à la limite raccourcie, quelle que soit celle configurée"""
+    return lambda process, _max_minutes: ProcessWatch(process, seconds / 60)
 
 
 class TestSyncManager:
@@ -1877,6 +1890,84 @@ def _wait_until(predicate, timeout=_SERIES_TIMEOUT):
 
 def _series_config(otp_config_id):
     return {"otp_config_id": otp_config_id, "grist_doc_id": "docA"}
+
+
+class TestSyncProcessWatch:
+    """Synchro dont le sous-process, réel ici, bloque ou écrit beaucoup d'erreurs"""
+
+    CONFIG = {
+        "ds_api_token": "test_token",
+        "demarche_number": "12345",
+        "grist_api_key": "test_key",
+        "grist_doc_id": "docA",
+    }
+
+    @pytest.fixture(autouse=True)
+    def _sync_context(self):
+        self.manager = SyncManager(notify_callback=MagicMock())
+        self.script = ""
+        real_popen = subprocess.Popen
+
+        def run_script(_command, **kwargs):
+            return real_popen([sys.executable, "-c", self.script], **kwargs)
+
+        with (
+            patch("sync.sync_manager._access_refusal", return_value=None),
+            patch("sync.sync_manager._last_sync_with_dates", return_value=None),
+            patch("sync.sync_manager.ConfigManager"),
+            patch("sync.sync_manager.SessionLocal") as mock_session_local,
+            patch("subprocess.Popen", side_effect=run_script),
+        ):
+            self.mock_db = mock_session_local.return_value
+            yield
+
+    def _run(self):
+        return self.manager.run_synchronization_task(
+            self.CONFIG, progress_callback=_ignore_progress, auto=True
+        )
+
+    def test_stderr_volumineux_ne_bloque_pas(self):
+        """Plus que la capacité du tube (64 Ko) : la synchro se termine quand même"""
+        self.script = (
+            "import sys; sys.stderr.write('x' * 300_000); sys.stderr.flush(); "
+            "print('Dossiers traités avec succès: 3')"
+        )
+
+        # Limite courte : un blocage fait échouer le test au lieu de le figer
+        with patch("sync.sync_manager.ProcessWatch", _short_watch(seconds=20)):
+            result = self._run()
+
+        assert result["success"] is True
+        assert result["success_count"] == 3
+
+    def test_duree_maximale_depassee(self):
+        """Sous-process arrêté, échec enregistré, code qui garde le planning actif"""
+        self.script = "import time; print('debut', flush=True); time.sleep(60)"
+
+        with patch("sync.sync_manager.ProcessWatch", _short_watch(seconds=0.5)):
+            started = time.monotonic()
+            result = self._run()
+
+        message = str(SyncDurationExceededError(SYNC_MAX_DURATION_MINUTES))
+        assert time.monotonic() - started < 30
+        assert result["success"] is False
+        assert result["message"] == message
+        assert result["error_code"] != EXIT_CODE_EXTERNAL_API_ERROR
+        sync_log = self.mock_db.add.call_args.args[0]
+        assert sync_log.status == "error"
+        assert sync_log.message == message
+        assert [e["message"] for e in sync_log.errors["general"]] == [message]
+
+    def test_duree_maximale_depassee_libere_le_document(self):
+        self.script = "import time; time.sleep(60)"
+
+        with patch("sync.sync_manager.ProcessWatch", _short_watch(seconds=0.5)):
+            task_id = self.manager.start_sync(self.CONFIG)
+            with pytest.raises(DocumentSyncBusyError):
+                self.manager.guard.acquire_manual("docA")
+            _wait_until(lambda: task_id not in self.manager.tasks)
+
+        self.manager.guard.acquire_manual("docA")
 
 
 class TestStartSyncGuard:

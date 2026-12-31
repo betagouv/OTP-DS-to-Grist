@@ -5,6 +5,7 @@ import pytest
 from sync.exceptions import (
     DocumentSyncBusyError,
     OTPSyncException,
+    SyncDurationExceededError,
     SyncEnvConfigError,
     SyncLogValuesParseError,
     SyncTaskError,
@@ -22,6 +23,7 @@ class TestHierarchy:
             DocumentSyncBusyError,
             TooManySyncsError,
             SyncTaskError,
+            SyncDurationExceededError,
             SyncEnvConfigError,
         ):
             assert issubclass(cls, OTPSyncException)
@@ -46,3 +48,16 @@ class TestCatch:
     def test_domain_root_catches_sync_errors(self):
         with pytest.raises(OTPSyncException):
             raise SyncLogValuesParseError("JSON illisible")
+
+
+class TestSyncDurationExceededError:
+    """Message destiné à l'utilisateur, avec la durée configurée"""
+
+    @pytest.mark.parametrize(
+        "max_minutes, duration", [(45, "45 min"), (120, "2 h"), (90, "1 h 30")]
+    )
+    def test_message(self, max_minutes, duration):
+        assert str(SyncDurationExceededError(max_minutes)) == (
+            f"Synchronisation interrompue : durée maximale de {duration} dépassée. "
+            "Relancez-la ; si le problème persiste, contactez l'équipe OTP."
+        )

@@ -33,6 +33,19 @@ document se libère, 30 minutes au maximum, et ne compte pas dans le plafond.
 L'état est en mémoire, valable pour un seul process : avec plusieurs
 conteneurs, il faudrait un verrou partagé (ex. advisory lock PostgreSQL).
 
+## Durée maximale d'une synchro
+
+Une synchro garde son document réservé jusqu'à sa fin. Pour qu'elle rende
+toujours la main, `ProcessWatch` (`sync/process_watch.py`) surveille son
+sous-process : sa sortie d'erreur est lue en continu, et il est arrêté au bout de
+`SYNC_MAX_DURATION_MINUTES` (défaut 120). La synchro est alors enregistrée en
+erreur, le document est libéré et le planning automatique est conservé. Les dates
+de la synchro incrémentale n'avancent qu'en cas de succès : la synchro suivante
+reprend les dossiers manquants.
+
+La limite doit rester très supérieure à la plus longue synchro observée, sinon
+une grosse démarche serait interrompue à chaque passage, sans jamais aboutir.
+
 ## Synchronisation automatique
 
 Un job unique (APScheduler), déclenché chaque jour à `SYNC_HOUR:SYNC_MINUTE` dans

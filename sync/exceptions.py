@@ -32,6 +32,24 @@ class TooManySyncsError(OTPSyncException):
         super().__init__(self.MESSAGE)
 
 
+class SyncDurationExceededError(OTPSyncException, OTPRuntimeError):
+    """Synchronisation interrompue : durée maximale dépassée."""
+
+    def __init__(self, max_minutes: int) -> None:
+        hours, minutes = divmod(max_minutes, 60)
+        if not hours:
+            duration = f"{minutes} min"
+        elif not minutes:
+            duration = f"{hours} h"
+        else:
+            duration = f"{hours} h {minutes:02d}"
+
+        super().__init__(
+            f"Synchronisation interrompue : durée maximale de {duration} dépassée. "
+            "Relancez-la ; si le problème persiste, contactez l'équipe OTP."
+        )
+
+
 class SyncTaskError(OTPSyncException, OTPRuntimeError):
     """Échec d'une tâche de niveau démarche (lecture ou écriture Grist)."""
 
