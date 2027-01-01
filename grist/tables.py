@@ -10,7 +10,7 @@ from typing import Any
 from dn.client import get_demandeur_type
 from dn.extract import get_no_data_descriptor_ids, pj_ocr_sub_label
 from grist.client import GristClient
-from grist.exceptions import GristReadError
+from grist.exceptions import GristReadError, GristWriteError
 from grist.utils import normalize_column_name
 from utils.log import log, log_error
 
@@ -660,10 +660,14 @@ def upsert_avis_records(
             to_create.append(avis)
 
     if to_create:
-        client.post_records(table_id, [{"fields": r} for r in to_create])
+        response = client.post_records(table_id, [{"fields": r} for r in to_create])
+        if response.status_code not in (200, 201):
+            raise GristWriteError(table_id, response)
         log(f"   {len(to_create)} avis créé(s)")
     if to_update:
-        client.patch_records(table_id, to_update)
+        response = client.patch_records(table_id, to_update)
+        if response.status_code not in (200, 201):
+            raise GristWriteError(table_id, response)
         log(f"   {len(to_update)} avis mis à jour")
 
     return len(to_create), len(to_update)
@@ -841,10 +845,10 @@ def _add_missing_columns(
 
     log(f"Ajout de {len(missing_columns)} colonnes manquantes à la table {table_id}")
     add_response = client.add_columns(table_id, missing_columns)
-    if add_response.status_code == 200:
-        log("Colonnes ajoutées avec succès")
-    else:
-        log_error(f"Erreur lors de l'ajout des colonnes: {add_response.status_code}")
+    if add_response.status_code != 200:
+        # Sans la colonne, ses valeurs seraient écartées de l'écriture
+        raise GristWriteError(table_id, add_response)
+    log("Colonnes ajoutées avec succès")
 
 
 def _labeled_column(column_id: str, column_type: str, label: str) -> dict[str, Any]:

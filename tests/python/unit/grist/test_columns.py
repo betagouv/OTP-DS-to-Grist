@@ -2,6 +2,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from grist.exceptions import GristWriteError
 from grist.columns import (
     ID_SUFFIX,
     VIEW_FIELDS_TABLE,
@@ -171,6 +172,16 @@ class TestAddIdColumnsBasedOnAnnotations:
         assert self.client.add_columns.call_args.args[1] == [
             {"id": "reponse_id", "type": "Text"}
         ]
+
+    def test_add_columns_error_raises(self):
+        """ajout en échec -> GristWriteError"""
+        self.client.get_columns.return_value = {}
+        self.client.add_columns.return_value = self._mock_post(502)
+
+        with pytest.raises(GristWriteError):
+            add_id_columns_based_on_annotations(
+                self.client, "annotations", [{"id": 1, "label": "Commentaire"}]
+            )
 
     def test_posts_all_when_get_fails(self):
         """GET en échec -> aucun filtrage, POST de toutes les colonnes"""

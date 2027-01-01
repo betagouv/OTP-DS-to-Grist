@@ -68,6 +68,7 @@ def build_rate_limited_session(
     max_retries: int,
     fallback_delay: float,
     max_random_delay: float,
+    allowed_methods: frozenset[str] | None = None,
 ) -> RateLimitedSession:
     """Assemble une session prête à l'emploi : anti-429 + retry 5xx.
 
@@ -78,6 +79,10 @@ def build_rate_limited_session(
 
     allowed_methods=None : aucun filtre sur les verbes → tous les verbes
     (le défaut urllib3 exclut précisément POST et PATCH).
+
+    allowed_methods renseigné : les autres verbes ne sont jamais rejoués par
+    l'adapter (5xx, timeout de lecture, connexion coupée, Retry-After). Une
+    connexion qui n'a pas pu s'établir reste retentée, rien n'ayant été envoyé.
     """
     session = RateLimitedSession(
         max_retries=max_retries,
@@ -89,7 +94,10 @@ def build_rate_limited_session(
         total=3,
         backoff_factor=1,
         status_forcelist=[500, 502, 503, 504],
-        allowed_methods=None,
+        allowed_methods=allowed_methods,
+        # urllib3 ne filtre pas par verbe les erreurs « autres » (ex. TLS en
+        # cours d'échange) : désactivées dès que des verbes sont exclus
+        other=None if allowed_methods is None else 0,
         raise_on_status=False,
     )
     adapter = HTTPAdapter(max_retries=retry_strategy)

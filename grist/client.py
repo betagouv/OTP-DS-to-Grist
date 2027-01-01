@@ -40,6 +40,11 @@ GRIST_MAX_429_RETRIES = max(1, int(os.getenv("GRIST_MAX_429_RETRIES", "3")))
 GRIST_FALLBACK_429_DELAY = int(os.getenv("GRIST_FALLBACK_429_DELAY", "60"))
 GRIST_MAX_RANDOM_DELAY_SECONDS = int(os.getenv("GRIST_MAX_RANDOM_DELAY_SECONDS", "5"))
 
+# Seules les lectures sont rejouées sur erreur : Grist ne dit pas s'il a
+# appliqué une écriture restée sans réponse, la rejouer créerait des doublons.
+# Une écriture en échec est reprise à la synchronisation suivante.
+GRIST_RETRIED_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
 # L'API Grist refuse les corps de requête trop volumineux.
 # Au-delà, une écriture échoue en bloc :
 # les enregistrements sont donc découpés en paquets
@@ -85,12 +90,13 @@ class GristClient:
         self._reported_ignored_columns: set[tuple[str, str]] = set()
 
     def _get_session(self) -> RateLimitedSession:
-        """Session HTTP du client, créée paresseusement (retry 429 + 5xx)."""
+        """Session HTTP du client, créée paresseusement (429, et 5xx en lecture)."""
         if self._session is None:
             self._session = build_rate_limited_session(
                 max_retries=GRIST_MAX_429_RETRIES,
                 fallback_delay=GRIST_FALLBACK_429_DELAY,
                 max_random_delay=GRIST_MAX_RANDOM_DELAY_SECONDS,
+                allowed_methods=GRIST_RETRIED_METHODS,
             )
 
         return self._session

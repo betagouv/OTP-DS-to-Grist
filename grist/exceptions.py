@@ -38,6 +38,18 @@ class GristReadError(OTPGristException, OTPExternalAPIError):
         )
 
 
+class GristWriteError(OTPGristException, OTPExternalAPIError):
+    """Écriture dans une table Grist refusée ou non confirmée."""
+
+    def __init__(self, table_id: str, response: requests.Response) -> None:
+        self.table_id: str = table_id
+        self.status_code: int = response.status_code
+        super().__init__(
+            f"Grist n'a pas pu écrire dans la table {table_id}",
+            detail=f"{response.status_code} : {_error_detail(response)}",
+        )
+
+
 class GristKeyAccessError(OTPGristException, OTPExternalAPIError):
     """La clé API Grist ne permet pas de synchroniser le document."""
 
