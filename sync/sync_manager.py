@@ -21,6 +21,7 @@ from utils.log import (
     timestamped_error,
 )
 from sync.environment_config import build_environment
+from sync.exceptions import SyncDurationExceededError
 from sync.filters import build_filters_cache_key
 from sync.guard import SyncGuard
 from sync.incremental import (
@@ -29,6 +30,7 @@ from sync.incremental import (
     last_sync_with_dates,
     needs_full_sync,
 )
+from sync.process_watch import SYNC_MAX_DURATION_MINUTES, ProcessWatch
 from sync.sequencer import SyncSequencer
 
 from database.models import SyncLog
@@ -306,33 +308,37 @@ class SyncManager:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
+                # Un octet illisible ne doit pas interrompre la lecture des sorties
+                errors="replace",
                 env=env_copy,
                 cwd=os.path.dirname(__file__),
             )
 
-            for line in iter(process.stdout.readline, ""):
-                if not line.strip():
-                    continue
-                line = line.strip()
-                output_lines.append(line)
-                # Lignes techniques : ni erreurs à capturer, ni logs pour le client
-                if line.startswith((SYNC_LOG_VALUES_PREFIX, SYNC_ERRORS_PREFIX)):
-                    continue
+            with ProcessWatch(process, SYNC_MAX_DURATION_MINUTES) as watch:
+                for line in iter(process.stdout.readline, ""):
+                    if not line.strip():
+                        continue
+                    line = line.strip()
+                    output_lines.append(line)
+                    # Lignes techniques : ni erreurs à capturer, ni logs pour le client
+                    if line.startswith((SYNC_LOG_VALUES_PREFIX, SYNC_ERRORS_PREFIX)):
+                        continue
 
-                message = error_message(line)
-                if message is not None:
-                    errors.append(_timestamped_error(message))
+                    message = error_message(line)
+                    if message is not None:
+                        errors.append(_timestamped_error(message))
 
-                if line.startswith("Progression: "):
-                    parts = line.split(": ", 1)[1].split(" - ")
-                    progress_value = float(parts[0])
-                    phase_name = parts[1] if len(parts) > 1 else ""
-                    progress_callback(progress_value, phase_name)
-                elif not line.startswith("Progression pourcentage:"):
-                    if log_callback:
-                        log_callback(line)
+                    if line.startswith("Progression: "):
+                        parts = line.split(": ", 1)[1].split(" - ")
+                        progress_value = float(parts[0])
+                        phase_name = parts[1] if len(parts) > 1 else ""
+                        progress_callback(progress_value, phase_name)
+                    elif not line.startswith("Progression pourcentage:"):
+                        if log_callback:
+                            log_callback(line)
 
-            stderr_output = process.stderr.read()
+                stderr_output = watch.wait()
+
             unemitted_errors.extend(
                 _timestamped_error(message)
                 for message in extract_stderr_errors(stderr_output)
@@ -344,10 +350,11 @@ class SyncManager:
                     if line.strip():
                         log_callback(f"ERREUR: {line.strip()}")
 
-            process.wait()
-
             # Traiter les erreurs
             if process.returncode != 0:
+                if watch.timed_out:
+                    raise SyncDurationExceededError(SYNC_MAX_DURATION_MINUTES)
+
                 raise subprocess.CalledProcessError(
                     process.returncode, process.args, stderr=stderr_output
                 )
@@ -372,6 +379,23 @@ class SyncManager:
                 )
 
             progress_callback(100, result["message"])
+
+            return result
+
+        except SyncDurationExceededError as e:
+            # Erreur transitoire : son code ne désactive pas la synchro planifiée
+            message = str(e)
+            errors.append(_timestamped_error(message))
+            unemitted_errors.append(errors[-1])
+            if log_callback:
+                log_callback(f"ERREUR: {message}")
+            result = {
+                "success": False,
+                "message": message,
+                "success_count": 0,
+                "error_count": 0,
+                "error_code": 1,
+            }
 
             return result
 
