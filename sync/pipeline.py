@@ -462,6 +462,7 @@ def process_demarche_for_grist_optimized(
                     "champ": champ_record,
                     "annotation": annotation_record,
                     "annotations_list": flat_data["annotations"],
+                    "repetable_rows": flat_data["repetable_rows"],
                 }
             except Exception as e:
                 log_error(f"Erreur préparation dossier {dossier_num}: {str(e)}")
@@ -544,6 +545,9 @@ def process_demarche_for_grist_optimized(
             champ_records = []
             annotation_records = []
             all_annotations_for_columns = []
+            all_repetable_rows = []
+            # Dossiers préparés sans erreur, seuls à alimenter les blocs répétables
+            prepared_dossiers = {}
 
             if parallel:
                 log("Préparation des records en parallèle...")
@@ -592,6 +596,8 @@ def process_demarche_for_grist_optimized(
                 champ_records.append(result["champ"])
                 annotation_records.append(result["annotation"])
                 all_annotations_for_columns.extend(result["annotations_list"])
+                all_repetable_rows.extend(result["repetable_rows"])
+                prepared_dossiers[num] = page_dossiers[num]
 
             log(
                 f"Records préparés: {len(dossier_records)} dossiers, {len(champ_records)} champs, {len(annotation_records)} annotations"
@@ -716,18 +722,6 @@ def process_demarche_for_grist_optimized(
             if column_types.get("has_repetable_blocks", False) and table_ids.get(
                 "repetable_blocks"
             ):
-                # Collecter toutes les lignes répétables
-                all_repetable_rows = []
-                for dossier_data in page_dossiers.values():
-                    exclude_repetition = False
-                    flat_data = dossier_to_flat_data(
-                        dossier_data,
-                        exclude_repetition_champs=exclude_repetition,
-                        problematic_ids=problematic_descriptor_ids,
-                    )
-                    if flat_data.get("repetable_rows"):
-                        all_repetable_rows.extend(flat_data["repetable_rows"])
-
                 # Grouper par bloc (libellé normalisé, comme les clés de table)
                 rows_by_block = {}
                 for row in all_repetable_rows:
@@ -753,7 +747,7 @@ def process_demarche_for_grist_optimized(
 
                         success_count, error_count = process_repetables_batch(
                             client,
-                            list(page_dossiers.values()),
+                            list(prepared_dossiers.values()),
                             {normalized_block: block_table_id},
                             {
                                 normalized_block: column_types["repetable_blocks"][
@@ -773,7 +767,7 @@ def process_demarche_for_grist_optimized(
                             )
                         if error_count:
                             for number in extract_dossier_numbers(rows) or set(
-                                page_dossiers
+                                prepared_dossiers
                             ):
                                 fail_dossier(
                                     number,
@@ -787,7 +781,7 @@ def process_demarche_for_grist_optimized(
                             f"  Erreur traitement bloc '{normalized_block}': {str(e)}"
                         )
                         for number in extract_dossier_numbers(rows) or set(
-                            page_dossiers
+                            prepared_dossiers
                         ):
                             fail_dossier(number, f"Bloc '{normalized_block}' : {e}")
 
@@ -817,10 +811,9 @@ def process_demarche_for_grist_optimized(
                 log_progress.log("Traitement de la table Avis")
 
             # Libérer la mémoire de la page avant la page suivante
-            del page_dossiers, all_avis_records
+            del page_dossiers, prepared_dossiers, all_avis_records
             del dossier_records, champ_records, annotation_records, all_annotations_for_columns
-            if "all_repetable_rows" in locals():
-                del all_repetable_rows
+            del all_repetable_rows
             if "rows_by_block" in locals():
                 del rows_by_block
             log_verbose(f"[TIMING] Page {page_number} traitée en {time.time() - page_start:.1f}s")

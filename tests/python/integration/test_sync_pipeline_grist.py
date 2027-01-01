@@ -1903,6 +1903,133 @@ class TestSyncTableStructure:
         assert len(server.rows(AVIS_TABLE)) == 1
 
 
+def make_member_row(row_id, name):
+    """Ligne du bloc répétable « Membres »."""
+    return {
+        "id": row_id,
+        "champs": [
+            {
+                "__typename": "TextChamp",
+                "id": f"champ_{row_id}",
+                "champDescriptorId": "desc_nom",
+                "label": "Nom",
+                "stringValue": name,
+            }
+        ],
+    }
+
+
+def make_members_block(*rows):
+    """Champ répétable « Membres » d'un dossier."""
+    return {
+        "__typename": "RepetitionChamp",
+        "id": "champ_bloc",
+        "champDescriptorId": "desc_bloc",
+        "label": "Membres",
+        "rows": list(rows),
+    }
+
+
+class TestRepetableBlocks:
+    """Lignes des blocs répétables, issues de la préparation des dossiers."""
+
+    def _run(self, server, *dossiers, **kwargs):
+        return run_pipeline(
+            server,
+            FakeDemarchesServer(list(dossiers)),
+            schema=make_schema_with_repetable_block(),
+            **kwargs,
+        )
+
+    @pytest.mark.parametrize("parallel", [True, False])
+    def test_rows_written(self, parallel):
+        """chaque ligne du bloc est écrite dans la table du bloc"""
+        server = FakeGristServer(with_demarche_tables=False)
+
+        result, _ = self._run(
+            server,
+            make_dossier(
+                1,
+                champs=[
+                    make_members_block(
+                        make_member_row("l1", "Ada"), make_member_row("l2", "Alan")
+                    )
+                ],
+            ),
+            make_dossier(2, champs=[make_members_block(make_member_row("l3", "Grace"))]),
+            parallel=parallel,
+        )
+
+        assert result is True
+        assert sorted(server.column(REPETABLE_TABLE, "nom")) == ["Ada", "Alan", "Grace"]
+
+    def test_emptied_block_purge_requested(self):
+        """bloc vidé dans DN -> la suppression de ses lignes est demandée à Grist"""
+        server = FakeGristServer(with_demarche_tables=False)
+        filled = make_members_block(make_member_row("l1", "Ada"))
+        self._run(server, make_dossier(1, champs=[filled]), parallel=False)
+        assert len(server.rows(REPETABLE_TABLE)) == 1
+
+        self._run(server, make_dossier(1, champs=[make_members_block()]), parallel=False)
+
+        # Le faux serveur ne connaît pas `records/delete` : seul l'appel est vérifié
+        assert (
+            server.call_count("POST", f"tables/{REPETABLE_TABLE}/records/delete") == 1
+        )
+
+    def test_dossier_flattened_once(self):
+        """un dossier n'est mis à plat qu'une fois par synchro"""
+        server = FakeGristServer(with_demarche_tables=False)
+        block = make_members_block(make_member_row("l1", "Ada"))
+
+        with patch.object(
+            pipeline, "dossier_to_flat_data", wraps=pipeline.dossier_to_flat_data
+        ) as flatten:
+            self._run(server, make_dossier(1, champs=[block]), parallel=False)
+
+        assert flatten.call_count == 1
+
+    def test_unreadable_dossier_does_not_stop_sync(self, capsys):
+        """dossier illisible -> lui seul est en échec, ses lignes Grist sont gardées"""
+        server = FakeGristServer(with_demarche_tables=False)
+        kept = make_members_block(make_member_row("l2", "Alan"))
+        self._run(server, make_dossier(2, champs=[kept]), parallel=False)
+        capsys.readouterr()
+
+        unreadable_row = {
+            "id": "l2",
+            "champs": [
+                {
+                    "__typename": "RNFChamp",
+                    "id": "champ_rnf",
+                    "champDescriptorId": "desc_nom",
+                    "label": "Nom",
+                    "stringValue": "",
+                    "rnf": {"title": "Fondation", "address": None},
+                }
+            ],
+        }
+        result, mocks = self._run(
+            server,
+            make_dossier(1, champs=[make_members_block(make_member_row("l1", "Ada"))]),
+            make_dossier(2, champs=[make_members_block(unreadable_row)]),
+            parallel=False,
+        )
+
+        assert result is True
+        assert sorted(server.column(REPETABLE_TABLE, "nom")) == ["Ada", "Alan"]
+        line = next(
+            line
+            for line in capsys.readouterr().out.splitlines()
+            if line.startswith(SYNC_ERRORS_PREFIX)
+        )
+        errors = json.loads(line[len(SYNC_ERRORS_PREFIX) :])
+        assert [error["dossier"] for error in errors["dossiers"]] == ["2"]
+        assert errors["general"] == []
+        # Le repère n'avance pas : le dossier en échec sera redemandé
+        assert mocks.next_dates.modified_dossiers_since is None
+
+
 class TestHiddenIdColumns:
     """Le masquage passe par `/apply` : `records/delete` n'existe pas.
 
