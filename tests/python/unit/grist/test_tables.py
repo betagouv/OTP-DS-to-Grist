@@ -2,7 +2,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from dn.extract import PJ_OCR_VALUE_KEYS
+from dn.extract import PJ_OCR_VALUE_KEYS, extract_repetable_blocks
 from grist.exceptions import GristReadError
 from grist.tables import (
     DELETED_COLUMN_ID,
@@ -10,6 +10,7 @@ from grist.tables import (
     DELETION_REASON_COLUMN_ID,
     DELETION_STATE_COLUMN_ID,
     PJ_OCR_GRIST_TYPES,
+    TERRITORY_SUFFIXES,
     create_columns_from_schema,
     ensure_sync_table_structure,
     upsert_avis_records,
@@ -355,6 +356,78 @@ class TestCreateColumnsFromSchemaPjOcrBlocs:
     def test_pj_sans_ocr_dans_un_bloc(self):
         types = self._block_types(_make_block_pj_schema({"desc_pj": []}))
         assert not [col for col in types if col.startswith("avis_")]
+
+
+class TestCreateColumnsFromSchemaTerritories:
+    """Tests sur les sous-colonnes des champs territoriaux"""
+
+    def _descriptors(self):
+        return [
+            {"__typename": f"{typename}Descriptor", "id": label, "label": label}
+            for typename, label in [
+                ("CommuneChamp", "Commune"),
+                ("PaysChamp", "Pays"),
+                ("RegionChamp", "Région"),
+                ("DepartementChamp", "Département"),
+                ("CommuneChamp", "Commune "),
+                ("TextChamp", "Pays nom"),
+            ]
+        ]
+
+    def _block(self, descriptors, family="champDescriptors"):
+        block = {
+            "__typename": "RepetitionChampDescriptor",
+            "id": "desc_bloc",
+            "label": "Lieux",
+            "champDescriptors": descriptors,
+        }
+        column_types, _ = create_columns_from_schema({"activeRevision": {family: [block]}})
+        return next(iter(column_types["repetable_blocks"].values()))
+
+    @pytest.mark.parametrize("family", ["champDescriptors", "annotationDescriptors"])
+    def test_block_has_the_sub_columns_of_the_champs_table(self, family):
+        """bloc répétable -> mêmes sous-colonnes et libellés que la table des champs"""
+        descriptors = self._descriptors()[:-1]
+        champs = create_columns_from_schema(
+            {"activeRevision": {"champDescriptors": descriptors}}
+        )[0]["champs"]
+        expected = {
+            col["id"]: col["fields"]
+            for col in champs
+            if " - " in col.get("fields", {}).get("label", "")
+        }
+        assert len(expected) == 5 + 2 + 2 + 2 + 5
+
+        columns = self._block(descriptors, family)["columns"]
+        assert {col["id"]: col["fields"] for col in columns if "fields" in col} == expected
+
+    def test_existing_block_columns_keep_their_id(self):
+        """champ nommé comme une sous-colonne -> il garde sa colonne, la
+        sous-colonne est suffixée"""
+        block = self._block(self._descriptors())
+        assert block["descriptor_columns"]["Pays nom"] == {None: "pays_nom"}
+        assert block["descriptor_columns"]["Pays"] == {
+            None: "pays",
+            "nom": "pays_nom_1",
+            "code": "pays_code",
+        }
+
+    def test_suffixes_match_extraction(self):
+        """chaque sous-colonne créée est remplie par dn.extract, et inversement"""
+        territory = {"name": "N", "code": "C", "postalCode": "P"}
+        for descriptor_type, suffixes in TERRITORY_SUFFIXES.items():
+            typename = descriptor_type.removesuffix("Descriptor")
+            objects = dict.fromkeys(
+                ("commune", "pays", "region", "departement"), territory
+            )
+            champ = {"__typename": typename, "id": "c", "label": "L", **objects}
+            block = {
+                "__typename": "RepetitionChamp",
+                "label": "B",
+                "rows": [{"id": "r", "champs": [champ]}],
+            }
+            row = extract_repetable_blocks({"number": 1, "champs": [block]})[0]
+            assert tuple(row.fields[0].sub_values) == suffixes
 
 
 class TestUpsertAvisRecords:

@@ -193,7 +193,7 @@ Opérations de niveau démarche exécutées pendant une synchronisation.
 
 ## repetable_processor.py
 
-Traitement des blocs répétables des dossiers pendant une synchronisation :
-extraction des lignes par bloc, upsert dans les tables dédiées de Grist, purge
+Écriture des blocs répétables des dossiers pendant une synchronisation : upsert
+dans les tables dédiées de Grist des lignes extraites par `dn/extract.py`, purge
 des lignes vidées côté DN. Appelé par le sous-processus de synchronisation
 (`grist_processor_working_all.py`), page de dossiers par page.

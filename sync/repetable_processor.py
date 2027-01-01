@@ -5,9 +5,9 @@ Ce module extrait, transforme et stocke les données des blocs répétables dans
 """
 import json
 from datetime import datetime
-from typing import Dict, Any, Tuple, Optional
+from typing import Any, Dict
 
-from dn.extract import iter_pj_ocr_columns
+from dn.extract import RepetableField, RepetableRow
 from grist.client import GristClient
 from grist.exceptions import GristDocumentIdMissingError, GristReadError
 from grist.formatter import format_value, normalize_dossier_number
@@ -153,201 +153,6 @@ def should_skip_field_unified(field, problematic_ids=None):
         return True
 
     return False
-
-
-def extract_field_value(
-    champ: Dict[str, Any]
-) -> Tuple[Any, Optional[Dict[str, Any]]]:
-    """
-    Extrait la valeur d'un champ selon son type.
-    Gère correctement le cas des valeurs None.
-
-    Args:
-        champ: Dictionnaire contenant les données du champ
-
-    Returns:
-        tuple: (valeur texte, valeur JSON)
-    """
-    # Utiliser la fonction commune de filtrage
-    if should_skip_field_unified(champ):
-        return None, None
-
-    typename = champ["__typename"]
-    value = None
-    json_value = None
-
-    if typename == "DateChamp":
-        value = champ.get("date")
-
-    elif typename == "DatetimeChamp":
-        value = champ.get("datetime")
-
-    elif typename == "CheckboxChamp":
-        value = champ.get("checked")
-
-    elif typename == "YesNoChamp":
-        value = champ.get("selected")
-
-    elif typename == "DecimalNumberChamp":
-        value = champ.get("decimalNumber")
-
-    elif typename == "IntegerNumberChamp":
-        value = champ.get("integerNumber")
-
-    elif typename == "CiviliteChamp":
-        value = champ.get("civilite")
-
-    elif typename == "LinkedDropDownListChamp":
-        primary = champ.get('primaryValue', '')
-        secondary = champ.get('secondaryValue', '')
-        value = f"{primary} - {secondary}" if primary and secondary else primary or secondary
-        json_value = {"primaryValue": primary, "secondaryValue": secondary}
-
-    elif typename == "DropDownListChamp":
-        value = champ.get("stringValue")
-
-    elif typename == "MultipleDropDownListChamp":
-        values_list = champ.get("values", [])
-        value = ", ".join(values_list) if values_list else None
-        json_value = values_list
-
-    elif typename == "PieceJustificativeChamp":
-        files = champ.get("files", [])
-        value = ", ".join([f.get('filename', '') for f in files if f.get('filename')]) if files else None
-        json_value = files
-
-    elif typename == "AddressChamp" and champ.get("address"):
-        address = champ.get("address", {})
-        value = f"{address.get('streetAddress', '')}, {address.get('postalCode', '')} {address.get('cityName', '')}"
-        json_value = address
-
-        # Ajouter les informations de commune et département si disponibles
-        commune = champ.get("commune")
-        departement = champ.get("departement")
-        if commune or departement:
-            address_extra = {}
-            if commune:
-                address_extra["commune"] = commune
-            if departement:
-                address_extra["departement"] = departement
-            json_value = {"address": address, **address_extra}
-
-    elif typename == "SiretChamp" and champ.get("etablissement"):
-        etablissement = champ.get("etablissement", {})
-        siret = etablissement.get("siret", "")
-        # Entreprise nulle côté DN quand ses données n'ont pas pu être récupérées
-        raison_sociale = (etablissement.get("entreprise") or {}).get(
-            "raisonSociale", ""
-        )
-        value = f"{siret} - {raison_sociale}" if siret and raison_sociale else siret or raison_sociale
-        json_value = etablissement
-
-    elif typename == "CarteChamp":
-        geo_areas = champ.get("geoAreas", [])
-        if geo_areas:
-            # Filtrer les descriptions None et les remplacer par "Sans description"
-            descriptions = [area.get("description", "Sans description") or "Sans description" for area in geo_areas]
-            value = "; ".join(descriptions)
-            json_value = geo_areas
-        else:
-            value = "Aucune zone géographique définie"
-
-    elif typename == "DossierLinkChamp" and champ.get("dossier"):
-        linked_dossier = champ.get("dossier", {})
-        dossier_number = linked_dossier.get("number", "")
-        dossier_state = linked_dossier.get("state", "")
-        value = f"Dossier #{dossier_number} ({dossier_state})" if dossier_number else "Aucun dossier lié"
-        json_value = linked_dossier
-
-    elif typename == "TextChamp":
-        value = champ.get("stringValue", "")
-
-    elif typename == "CommuneChamp" and champ.get("commune"):
-        # Commune nulle côté DN (champ non rempli) : on retombe sur stringValue
-        commune = champ["commune"]
-        commune_name = commune.get("name", "")
-        commune_code = commune.get("code", "")
-        departement = champ.get("departement", {})
-        dept_name = departement.get("name", "") if departement else ""
-
-        value = f"{commune_name} ({commune_code})" if commune_name else ""
-        if dept_name:
-            value = f"{value}, {dept_name}" if value else dept_name
-
-        json_value = {"commune": commune}
-        if departement:
-            json_value["departement"] = departement
-
-    elif typename == "RegionChamp" and champ.get("region"):
-        region = champ.get("region", {})
-        name = region.get("name", "")
-        code = region.get("code", "")
-        value = f"{name} ({code})" if name and code else name or code
-        json_value = region
-
-    elif typename == "DepartementChamp" and champ.get("departement"):
-        departement = champ.get("departement", {})
-        name = departement.get("name", "")
-        code = departement.get("code", "")
-        value = f"{name} ({code})" if name and code else name or code
-        json_value = departement
-
-    elif typename == "EpciChamp" and champ.get("epci"):
-        epci = champ.get("epci", {})
-        name = epci.get("name", "")
-        code = epci.get("code", "")
-        value = f"{name} ({code})" if name and code else name or code
-        departement = champ.get("departement")
-        if departement:
-            dept_name = departement.get("name", "")
-            value = f"{value}, {dept_name}" if value and dept_name else value or dept_name
-        json_value = {"epci": epci}
-        if departement:
-            json_value["departement"] = departement
-
-    elif typename == "RNFChamp" and champ.get("rnf"):
-        rnf = champ.get("rnf", {})
-        title = rnf.get("title", "")
-        rnf_address = rnf.get("address", {})
-        city_name = rnf_address.get("cityName", "")
-        postal_code = rnf_address.get("postalCode", "")
-
-        if title:
-            if city_name and postal_code:
-                value = f"{title} - {city_name} ({postal_code})"
-            else:
-                value = title
-        else:
-            value = ""
-
-        json_value = {"rnf": rnf}
-        if champ.get("commune"):
-            json_value["commune"] = champ.get("commune")
-        if champ.get("departement"):
-            json_value["departement"] = champ.get("departement")
-
-    elif typename == "EngagementJuridiqueChamp" and champ.get("engagementJuridique"):
-        engagement = champ.get("engagementJuridique", {})
-        montant_engage = engagement.get("montantEngage")
-        montant_paye = engagement.get("montantPaye")
-
-        value = ""
-        if montant_engage is not None:
-            value = f"Montant engagé: {montant_engage}"
-        if montant_paye is not None:
-            value = f"{value}, Montant payé: {montant_paye}" if value else f"Montant payé: {montant_paye}"
-
-        json_value = engagement
-
-    else:
-        # Pour les autres types, utiliser la valeur textuelle
-        value = champ.get("stringValue")
-
-    # Pour la valeur de retour, s'assurer qu'elle n'est pas None pour les chaînes
-    if value is None and isinstance(value, str):
-        value = ""
-
-    return value, json_value
 
 
 def extract_geo_data(geo_area: Dict[str, Any]) -> Dict[str, Any]:
@@ -552,35 +357,36 @@ def _reload_cache(client, table_id, existing_rows):
 
 
 def process_repetables_batch(
-    client,
-    dossiers_data,
-    table_ids_dict,
-    column_types_dict,
-    problematic_ids=None,
-    batch_size=50,
-    existing_rows_cache=None,
-):
+    client: GristClient,
+    dossiers_data: list[dict[str, Any]],
+    rows: list[RepetableRow],
+    table_ids_dict: dict[str, str],
+    column_types_dict: dict[str, dict[str, Any]],
+    problematic_ids: set[str] | None = None,
+    batch_size: int = 50,
+    existing_rows_cache: dict[str, dict[str, int]] | None = None,
+) -> tuple[int, int]:
     """
-    Traite les blocs répétables par lot pour plusieurs dossiers.
+    Écrit dans Grist les lignes de blocs répétables extraites d'un lot de
+    dossiers. Renvoie (lignes écrites, échecs).
 
-    Args:
-        client: Instance de GristClient
-        dossiers_data: Liste des données de dossiers
-        table_ids_dict: Dict {block_label_normalized: table_id}
-        column_types_dict: Dict {block_label_normalized: {"columns": [...]}}
-        problematic_ids: IDs à filtrer
-        batch_size: Taille du lot
-        existing_rows_cache: dict optionnel {block_key: {search_key: record_id}},
-            préchargé par l'appelant et partagé entre les appels. S'il est fourni,
-            aucun GET de la table n'est fait et il est mis à jour en place après
-            chaque création et chaque suppression.
+    `rows` sont les lignes extraites de `dossiers_data` par
+    `dn.extract.extract_repetable_blocks` ; `dossiers_data` ne sert qu'à savoir
+    quels dossiers et quels blocs peuvent être purgés. Tous ses dossiers
+    doivent avoir été extraits sans erreur : un dossier sans ligne est
+    considéré comme vidé.
+
+    `table_ids_dict` et `column_types_dict` sont indexés par libellé de bloc
+    normalisé ; les seconds viennent de `create_columns_from_schema`.
+
+    `existing_rows_cache` ({bloc: {clé de ligne: id Grist}}) est préchargé par
+    l'appelant et partagé entre les appels. S'il est fourni, aucun GET de la
+    table n'est fait et il est mis à jour en place après chaque création et
+    chaque suppression.
 
     Les lignes Grist d'un dossier que DN ne renvoie plus (ligne supprimée par
     l'usager ou l'instructeur) sont supprimées. Voir `_stale_row_keys` pour les
     garde-fous.
-
-    Returns:
-        tuple: (success_count, error_count)
     """
     total_success = 0
     total_errors = 0
@@ -595,195 +401,47 @@ def process_repetables_batch(
                 client, table_id
             )
 
-    # Grouper les dossiers et extraire les lignes par bloc
-    rows_by_block = {}  # {block_label_normalized: {"to_update": [], "to_create": [], "existing_rows": {}}}
+    rows_by_block = {}  # {bloc: {"to_update": [], "to_create": [], "existing_rows": {}}}
+    seen_keys_by_block = {}  # {bloc: clés des lignes renvoyées par DN}, pour la purge
+    failed_dossiers = set()  # dossiers ayant une ligne en erreur, jamais purgés
 
-    # État nécessaire à la purge (voir _stale_row_keys)
-    seen_keys_by_block = {}  # {bloc: clés des lignes renvoyées par DN}
-    purge_dossiers = {"champs": set(), "annotations": set()}  # dossiers purgeables
-    protected_blocks = {}  # {numéro normalisé: blocs à ne jamais purger}
+    for row in rows:
+        block_key = normalize_column_name(row.block_label)
+        if block_key not in table_ids_dict:
+            log_verbose(f"Bloc '{row.block_label}' ignoré (pas de table)")
+            continue
 
-    for dossier_data in dossiers_data:
-        dossier_number = dossier_data.get("number")
-        dossier_key = normalize_dossier_number(dossier_number)
-        dossier_ok = True
+        block_data = rows_by_block.setdefault(
+            block_key,
+            {
+                "to_update": [],
+                "to_create": [],
+                "existing_rows": existing_rows_by_block.get(block_key, {}),
+            },
+        )
         try:
-            # Extraire les blocs répétables de ce dossier (champs + annotations)
-            champs = dossier_data.get("champs")
-            annotations = dossier_data.get("annotations")
-            sources = [
-                (champ, False) for champ in (champs or [])
-            ] + [(annotation, True) for annotation in (annotations or [])]
-
-            for champ, is_annotation in sources:
-                # Filtrer les blocs non répétables
-                if champ["__typename"] != "RepetitionChamp":
-                    continue
-
-                block_label = f"annotation_{champ['label']}" if is_annotation else champ["label"]
-                normalized_block = normalize_column_name(block_label)
-
-                # Filtrer les champs problématiques (et ne jamais purger leur table)
-                if problematic_ids and champ.get("champDescriptorId") in problematic_ids:
-                    protected_blocks.setdefault(dossier_key, set()).add(normalized_block)
-                    continue
-
-                # Vérifier que ce bloc a une table
-                if normalized_block not in table_ids_dict:
-                    log_verbose(f"Bloc '{block_label}' ignoré (pas de table)")
-                    continue
-
-                if normalized_block not in rows_by_block:
-                    rows_by_block[normalized_block] = {
-                        "to_update": [],
-                        "to_create": [],
-                        "existing_rows": existing_rows_by_block.get(normalized_block, {})
-                    }
-
-                # Obtenir les types de colonnes pour ce bloc
-                block_column_types = {col["id"]: col["type"] for col in column_types_dict[normalized_block]["columns"]}
-
-                # Traiter chaque ligne du bloc répétable
-                for row_index, row in enumerate(champ.get("rows", [])):
-                    try:
-                        # Collecter les données de la ligne
-                        row_data = {}
-                        geo_data_list = []
-
-                        if "champs" in row:
-                            for field in row["champs"]:
-                                # Filtrer les champs problématiques
-                                if should_skip_field_unified(field, problematic_ids):
-                                    continue
-
-                                field_label = field["label"]
-                                normalized_label = normalize_column_name(field_label)
-
-                                # Extraire la valeur
-                                value, json_value = extract_field_value(field)
-
-                                if value is None and json_value is None:
-                                    continue
-
-                                # Ajouter au dictionnaire
-                                column_type = block_column_types.get(normalized_label, "Text")
-                                row_data[normalized_label] = format_value(
-                                            value,
-                                            column_type,
-                                            dossier_number=dossier_number,
-                                            champ_label=normalized_label,
-                                        )
-
-                                # Sous-colonnes OCR d'une pièce justificative
-                                if field["__typename"] == "PieceJustificativeChamp":
-                                    for _, ocr_label, ocr_value in iter_pj_ocr_columns(field):
-                                        ocr_column = normalize_column_name(ocr_label)
-                                        row_data[ocr_column] = format_value(
-                                            ocr_value,
-                                            block_column_types.get(ocr_column, "Text"),
-                                            dossier_number=dossier_number,
-                                            champ_label=ocr_column,
-                                        )
-
-                                # Traitement des champs cartographiques
-                                if field["__typename"] == "CarteChamp" and field.get("geoAreas"):
-                                    for geo_area in field.get("geoAreas", []):
-                                        geo_data = extract_geo_data(geo_area)
-                                        geo_data["field_name"] = normalized_label
-                                        geo_data_list.append(geo_data)
-
-                        # ID de la ligne
-                        row_id = row.get("id", f"row_{row_index}")
-
-                        # Enregistrement de base
-                        base_record = {
-                            "dossier_number": dossier_number,
-                            "block_id": champ.get("id"),
-                            "block_row_index": row_index + 1,
-                            "block_row_id": row_id
-                        }
-
-                        # Traiter les géométries ou la ligne simple
-                        if geo_data_list:
-                            # Créer un enregistrement par géométrie
-                            for geo_index, geo_data in enumerate(geo_data_list):
-                                geo_record = base_record.copy()
-                                geo_record.update(row_data)
-
-                                geo_identifier = f"{row_id}_geo{geo_index+1}"
-                                geo_record["block_row_id"] = geo_identifier
-
-                                # Ajouter les données géographiques
-                                for key, value in geo_data.items():
-                                    column_type = block_column_types.get(key, "Text")
-                                    geo_record[key] = format_value(
-                                    value,
-                                    column_type,
-                                    dossier_number=dossier_number,
-                                    champ_label=key,
-                                )
-
-                                # Clé de recherche : (dossier, block_row_id de la géométrie)
-                                search_keys = [repetable_row_key(dossier_number, geo_identifier)]
-                                seen_keys_by_block.setdefault(normalized_block, set()).update(
-                                    search_keys
-                                )
-
-                                # Chercher si existe
-                                found_id = None
-                                for key in search_keys:
-                                    if key in rows_by_block[normalized_block]["existing_rows"]:
-                                        found_id = rows_by_block[normalized_block]["existing_rows"][key]
-                                        break
-
-                                if found_id:
-                                    rows_by_block[normalized_block]["to_update"].append({"id": found_id, "fields": geo_record})
-                                else:
-                                    rows_by_block[normalized_block]["to_create"].append(
-                                        {"fields": geo_record, "search_keys": search_keys}
-                                    )
-                        else:
-                            # Ligne simple sans géométrie
-                            record = base_record.copy()
-                            record.update(row_data)
-
-                            # Clé de recherche : (dossier, block_row_id)
-                            search_keys = [repetable_row_key(dossier_number, row_id)]
-                            seen_keys_by_block.setdefault(normalized_block, set()).update(
-                                search_keys
-                            )
-
-                            # Chercher si existe
-                            found_id = None
-                            for key in search_keys:
-                                if key in rows_by_block[normalized_block]["existing_rows"]:
-                                    found_id = rows_by_block[normalized_block]["existing_rows"][key]
-                                    break
-
-                            if found_id:
-                                rows_by_block[normalized_block]["to_update"].append({"id": found_id, "fields": record})
-                            else:
-                                rows_by_block[normalized_block]["to_create"].append(
-                                    {"fields": record, "search_keys": search_keys}
-                                )
-
-                    except Exception as e:
-                        log_error(f"Erreur extraction ligne {row_index+1} du bloc '{block_label}': {str(e)}")
-                        total_errors += 1
-                        dossier_ok = False
-
+            records = _row_records(row, column_types_dict[block_key])
         except Exception as e:
-            log_error(f"Erreur extraction dossier {dossier_data.get('number')}: {str(e)}")
+            log_error(
+                f"Erreur de préparation de la ligne {row.row_index} du bloc "
+                f"'{row.block_label}' (dossier {row.dossier_number}) : {e}"
+            )
             total_errors += 1
-            dossier_ok = False
+            failed_dossiers.add(normalize_dossier_number(row.dossier_number))
+            continue
 
-        # Purge seulement pour un dossier extrait sans erreur, et par famille
-        # (champs / annotations) uniquement si DN l'a effectivement renvoyée.
-        if dossier_ok and dossier_key is not None:
-            if isinstance(dossier_data.get("champs"), list):
-                purge_dossiers["champs"].add(dossier_key)
-            if isinstance(dossier_data.get("annotations"), list):
-                purge_dossiers["annotations"].add(dossier_key)
+        for record in records:
+            key = repetable_row_key(row.dossier_number, record["block_row_id"])
+            seen_keys_by_block.setdefault(block_key, set()).add(key)
+            record_id = block_data["existing_rows"].get(key)
+            if record_id:
+                block_data["to_update"].append({"id": record_id, "fields": record})
+            else:
+                block_data["to_create"].append({"fields": record, "search_keys": [key]})
+
+    purge_dossiers, protected_blocks = _purge_scope(
+        dossiers_data, failed_dossiers, problematic_ids
+    )
 
     # Traiter chaque bloc séparément
     for block_key, data in rows_by_block.items():
@@ -891,6 +549,129 @@ def process_repetables_batch(
             )
 
     return total_success, total_errors
+
+
+# --- Helpers privés (module) ---
+
+
+def _row_records(
+    row: RepetableRow, block_columns: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """Enregistrements Grist d'une ligne de bloc : un par zone géographique si
+    elle a un champ carte rempli, sinon un seul."""
+    column_types = {col["id"]: col["type"] for col in block_columns["columns"]}
+    descriptor_columns = block_columns.get("descriptor_columns", {})
+
+    values = {}
+    geo_zones = []
+    for field in row.fields:
+        field_columns = descriptor_columns.get(field.descriptor_id, {})
+        column_id = field_columns.get(None) or normalize_column_name(field.label)
+        for filled_id, value in _field_values(
+            field, column_id, field_columns, column_types
+        ).items():
+            # Une valeur vide n'écrase pas celle d'un champ partageant la colonne
+            if value is not None or filled_id not in values:
+                values[filled_id] = value
+        geo_zones += [
+            {**extract_geo_data(geo_area), "field_name": column_id}
+            for geo_area in field.geo_areas
+        ]
+
+    base_record = {
+        "dossier_number": row.dossier_number,
+        "block_id": row.block_id,
+        "block_row_index": row.row_index,
+        "block_row_id": row.row_id,
+    }
+
+    def formatted(columns: dict[str, Any]) -> dict[str, Any]:
+        return {
+            column: format_value(
+                value,
+                column_types.get(column, "Text"),
+                dossier_number=row.dossier_number,
+                champ_label=column,
+            )
+            for column, value in columns.items()
+        }
+
+    record = {**base_record, **formatted(values)}
+    if not geo_zones:
+        return [record]
+
+    return [
+        {
+            **record,
+            "block_row_id": f"{row.row_id}_geo{index}",
+            **formatted(geo_zone),
+        }
+        for index, geo_zone in enumerate(geo_zones, start=1)
+    ]
+
+
+def _field_values(
+    field: RepetableField,
+    column_id: str,
+    field_columns: dict[str | None, str],
+    column_types: dict[str, str],
+) -> dict[str, Any]:
+    """
+    Valeurs d'un champ par colonne, sous-colonnes comprises.
+
+    Les colonnes d'un champ vide valent None, pour vider la cellule dans Grist.
+    Seule exception : un champ absent du schéma (dossier déposé sur une
+    ancienne version du formulaire), dont la colonne n'existe peut-être pas.
+    """
+    values: dict[str, Any] = dict.fromkeys(field_columns.values())
+    if field.value is not None or column_id in column_types:
+        values[column_id] = field.value
+
+    for sub_label, value in field.sub_values.items():
+        sub_column_id = field_columns.get(sub_label) or normalize_column_name(
+            f"{field.label} {sub_label}"
+        )
+        if sub_column_id in column_types:
+            values[sub_column_id] = value
+
+    return values
+
+
+def _purge_scope(
+    dossiers_data: list[dict[str, Any]],
+    failed_dossiers: set[str | None],
+    problematic_ids: set[str] | None,
+) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
+    """
+    Ce que la purge peut toucher : les dossiers purgeables de chaque famille
+    (champs, annotations), et les blocs à ne jamais purger de chaque dossier.
+
+    Un dossier n'est purgeable que si toutes ses lignes ont pu être préparées,
+    et dans une famille que si DN l'a effectivement renvoyée.
+    """
+    purge_dossiers: dict[str, set[str]] = {"champs": set(), "annotations": set()}
+    protected_blocks: dict[str, set[str]] = {}
+
+    for dossier_data in dossiers_data:
+        dossier_key = normalize_dossier_number(dossier_data.get("number"))
+        if dossier_key is None or dossier_key in failed_dossiers:
+            continue
+        for family, prefix in (("champs", ""), ("annotations", "annotation_")):
+            champs = dossier_data.get(family)
+            if not isinstance(champs, list):
+                continue
+            purge_dossiers[family].add(dossier_key)
+            for champ in champs:
+                if (
+                    problematic_ids
+                    and champ["__typename"] == "RepetitionChamp"
+                    and champ.get("champDescriptorId") in problematic_ids
+                ):
+                    protected_blocks.setdefault(dossier_key, set()).add(
+                        normalize_column_name(f"{prefix}{champ['label']}")
+                    )
+
+    return purge_dossiers, protected_blocks
 
 
 def _stale_row_keys(
