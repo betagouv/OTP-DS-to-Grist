@@ -6,7 +6,7 @@ from typing import Any, Dict, List, NamedTuple
 from dn.constants import DISPLAY_CHAMP_TYPES
 from dn.formatter import decode_base64_id
 from grist.utils import normalize_column_name
-from utils.formatter import format_json_value, unwrap_json_list
+from utils.formatter import unwrap_json_list
 from utils.log import log_verbose
 
 
@@ -41,6 +41,29 @@ TERRITORY_KEYS = {
     "RegionChamp": "region",
     "DepartementChamp": "departement",
 }
+
+
+class RepetableField(NamedTuple):
+    """Champ d'une ligne de bloc répétable."""
+
+    descriptor_id: str | None
+    label: str
+    value: Any
+    # Sous-colonnes renseignées, par sous-libellé (ex. `code_postal`)
+    sub_values: dict[str, Any]
+    # Zones d'un champ carte, telles que renvoyées par DN
+    geo_areas: list[dict[str, Any]]
+
+
+class RepetableRow(NamedTuple):
+    """Ligne d'un bloc répétable d'un dossier."""
+
+    dossier_number: int
+    block_id: str | None
+    block_label: str  # préfixé par `annotation_` pour un bloc d'annotations
+    row_index: int
+    row_id: str
+    fields: list[RepetableField]
 
 
 def extract_champ_values(
@@ -137,86 +160,39 @@ def pj_ocr_sub_label(column_label: str | None) -> str:
 
 
 def extract_repetable_blocks(
-    dossier_data: Dict[str, Any], problematic_ids=None
-) -> List[Dict[str, Any]]:
+    dossier_data: dict[str, Any], problematic_ids: set[str] | None = None
+) -> list[RepetableRow]:
     """
-    Extrait les données des blocs répétables dans un format de tableau.
+    Lignes des blocs répétables d'un dossier, champs puis annotations.
 
-    Args:
-        dossier_data: Données du dossier récupérées via l'API
-        problematic_ids: Set des IDs de descripteurs problématiques à filtrer
-
-    Returns:
-        Liste de dictionnaires représentant chaque ligne de bloc répétable
+    Les blocs et les champs dont le descripteur est dans `problematic_ids`
+    sont ignorés, comme les champs sans données (titres, explications).
     """
-    repetable_rows = []
+    sources = [(champ, champ["label"]) for champ in dossier_data.get("champs") or []]
+    sources += [
+        (annotation, f"annotation_{annotation['label']}")
+        for annotation in dossier_data.get("annotations") or []
+    ]
 
-    def process_repetable_champ(
-        champ: Dict[str, Any], dossier_number: int, block_label: str
-    ):
-        """
-        Traite un champ répétable et extrait ses données.
-        """
-        if champ["__typename"] == "RepetitionChamp":
-            for row_index, row in enumerate(champ.get("rows", [])):
-                row_data = {
-                    "dossier_number": dossier_number,
-                    "block_id": champ.get("id"),
-                    "block_label": block_label,
-                    "block_row_index": row_index + 1,
-                    "block_row_id": row.get("id"),
-                }
-
-                # Compteur pour les doublons dans cette ligne
-                row_label_counters = {}
-
-                # Traiter chaque champ dans la rangée
-                for row_champ in row.get("champs", []):
-                    if (
-                        problematic_ids
-                        and row_champ.get("champDescriptorId") in problematic_ids
-                    ):
-                        continue
-
-                    # Extraire les valeurs du champ
-                    champ_values = extract_champ_values(row_champ, "", row.get("id"))
-
-                    # Ajouter chaque valeur de champ à la ligne avec gestion des doublons
-                    for champ_value in champ_values:
-                        base_label = champ_value["base_label"]
-                        normalized = normalize_column_name(base_label)
-
-                        # Gérer les doublons
-                        if normalized in row_label_counters:
-                            row_label_counters[normalized] += 1
-                            final_label = (
-                                f"{base_label}_{row_label_counters[normalized]}"
-                            )
-                        else:
-                            row_label_counters[normalized] = 0
-                            final_label = base_label
-
-                        row_data[final_label] = champ_value["value"]
-
-                        # Ajouter la valeur JSON si elle existe
-                        if champ_value["json_value"] is not None:
-                            row_data[f"{final_label}_json"] = (
-                                format_json_value(champ_value["json_value"])
-                            )
-
-                repetable_rows.append(row_data)
-
-    # Parcourir les champs du dossier
-    for champ in dossier_data.get("champs", []):
-        process_repetable_champ(champ, dossier_data["number"], champ["label"])
-
-    # Parcourir les annotations (si nécessaire)
-    for annotation in dossier_data.get("annotations", []):
-        process_repetable_champ(
-            annotation, dossier_data["number"], f"annotation_{annotation['label']}"
+    return [
+        RepetableRow(
+            dossier_number=dossier_data["number"],
+            block_id=block.get("id"),
+            block_label=block_label,
+            row_index=index + 1,
+            row_id=row.get("id", f"row_{index}"),
+            fields=[
+                _repetable_field(champ)
+                for champ in row.get("champs", [])
+                if champ["__typename"] not in DISPLAY_CHAMP_TYPES
+                and not _is_problematic(champ, problematic_ids)
+            ],
         )
-
-    return repetable_rows
+        for block, block_label in sources
+        if block["__typename"] == "RepetitionChamp"
+        and not _is_problematic(block, problematic_ids)
+        for index, row in enumerate(block.get("rows", []))
+    ]
 
 
 def extract_demandeur_info(dossier_data: Dict[str, Any]) -> Dict[str, Any]:
@@ -569,6 +545,26 @@ def get_clean_schema(demarche: dict[str, Any]) -> dict[str, Any]:
 # --- Helpers privés (module) ---
 
 
+def _is_problematic(champ: dict[str, Any], problematic_ids: set[str] | None) -> bool:
+    return bool(problematic_ids) and champ.get("champDescriptorId") in problematic_ids
+
+
+def _repetable_field(champ: dict[str, Any]) -> RepetableField:
+    """Champ d'une ligne de bloc répétable, extrait comme un champ du dossier."""
+    extracted = _extract_by_type(champ)
+    is_carte = champ["__typename"] == "CarteChamp"
+    return RepetableField(
+        descriptor_id=champ.get("champDescriptorId"),
+        label=champ["label"],
+        value=extracted.value,
+        sub_values={
+            sub_column.sub_label: sub_column.value
+            for sub_column in extracted.sub_columns
+        },
+        geo_areas=(champ.get("geoAreas") or []) if is_carte else [],
+    )
+
+
 def _champ_entry(
     champ: dict[str, Any],
     prefix: str,
@@ -620,6 +616,7 @@ class _SubColumn(NamedTuple):
     base_label: str
     entry_type: str
     value: Any
+    sub_label: str  # Libellé sans celui du champ (ex. `code_postal`)
 
 
 class _Extracted(NamedTuple):
@@ -661,7 +658,11 @@ def _text_sub_columns(
     """Sous-colonnes texte suffixées au libellé du champ (ex. `Commune_nom`), hors valeurs vides."""
     return tuple(
         _SubColumn(
-            f"{champ['id']}_{suffix}", f"{champ['label']}_{suffix}", "TextColumn", value
+            f"{champ['id']}_{suffix}",
+            f"{champ['label']}_{suffix}",
+            "TextColumn",
+            value,
+            suffix,
         )
         for suffix, value in values
         if value
@@ -703,7 +704,13 @@ def _extract_piece_justificative(champ: dict[str, Any]) -> _Extracted:
     files = champ.get("files", [])
     value = ", ".join([f["filename"] for f in files]) if files else None
     ocr_columns = tuple(
-        _SubColumn(col.get("id"), full_label, col["__typename"], col_value)
+        _SubColumn(
+            col.get("id"),
+            full_label,
+            col["__typename"],
+            col_value,
+            pj_ocr_sub_label(col.get("label")),
+        )
         for col, full_label, col_value in iter_pj_ocr_columns(champ)
     )
     return _Extracted(value, sub_columns=ocr_columns)
@@ -756,7 +763,7 @@ def _extract_carte(champ: dict[str, Any]) -> _Extracted:
     # (les entrées multiples partageaient le même label de colonne).
     # json_value porte la liste complète, pas une zone isolée.
     value = "; ".join(
-        f"Zone {j + 1}: {geo_area.get('source', '')} - {geo_area.get('description', 'Sans description')}"
+        f"Zone {j + 1}: {geo_area.get('source', '')} - {geo_area.get('description') or 'Sans description'}"
         for j, geo_area in enumerate(geo_areas)
     )
     return _Extracted(value, geo_areas)

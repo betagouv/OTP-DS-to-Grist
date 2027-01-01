@@ -62,6 +62,56 @@ CHAMPS_CREATION_COLUMNS = [
 ]
 ANNOTATIONS_CREATION_COLUMNS = [{"id": "dossier_number", "type": "Int"}]
 
+# Type de colonne Grist des types de champ DN, hors types texte
+CHAMP_GRIST_TYPES = {
+    "number": "Numeric",
+    "integer_number": "Int",
+    "decimal_number": "Numeric",
+    "date": "Date",
+    "datetime": "DateTime",
+    "yes_no": "Bool",
+    "checkbox": "Bool",
+}
+
+# Sous-colonnes des champs territoriaux, suffixées au nom de la colonne du
+# champ. Mêmes sous-libellés que ceux de l'extraction (vérifié par les tests).
+TERRITORY_SUFFIXES = {
+    "CommuneChampDescriptor": (
+        "nom",
+        "code_postal",
+        "departement",
+        "code_insee",
+        "code_departement",
+    ),
+    "PaysChampDescriptor": ("nom", "code"),
+    "RegionChampDescriptor": ("nom", "code"),
+    "DepartementChampDescriptor": ("nom", "code"),
+}
+
+# Colonnes communes aux tables des blocs répétables
+REPETABLE_BASE_COLUMNS = [
+    {"id": "dossier_number", "type": "Int"},
+    {"id": "block_id", "type": "Text"},
+    {"id": "block_row_index", "type": "Int"},
+    {"id": "block_row_id", "type": "Text"},
+]
+
+# Colonnes d'un bloc répétable contenant un champ carte (une ligne par zone)
+REPETABLE_GEO_COLUMNS = [
+    {"id": "field_name", "type": "Text"},
+    {"id": "geo_id", "type": "Text"},
+    {"id": "geo_source", "type": "Text"},
+    {"id": "geo_description", "type": "Text"},
+    {"id": "geo_type", "type": "Text"},
+    {"id": "geo_coordinates", "type": "Text"},
+    {"id": "geo_wkt", "type": "Text"},
+    {"id": "geo_commune", "type": "Text"},
+    {"id": "geo_numero", "type": "Text"},
+    {"id": "geo_section", "type": "Text"},
+    {"id": "geo_prefixe", "type": "Text"},
+    {"id": "geo_surface", "type": "Numeric"},
+]
+
 # ========================================
 # CRÉATION DES COLONNES DEMANDEURS
 # ========================================
@@ -241,39 +291,6 @@ def create_columns_from_schema(demarche_schema, demarche_number=None):
             f"Identificateurs de {len(problematic_ids)} descripteurs sans données à filtrer"
         )
 
-    # Fonction pour déterminer le type de colonne Grist
-    def determine_column_type(champ_type):
-        """Détermine le type de colonne Grist basé sur le type de champ DS"""
-        type_mapping = {
-            "text": "Text",
-            "textarea": "Text",
-            "email": "Text",
-            "phone": "Text",
-            "number": "Numeric",
-            "integer_number": "Int",
-            "decimal_number": "Numeric",
-            "date": "Date",
-            "datetime": "DateTime",
-            "yes_no": "Bool",
-            "checkbox": "Bool",
-            "drop_down_list": "Text",
-            "multiple_drop_down_list": "Text",
-            "linked_drop_down_list": "Text",
-            "piece_justificative": "Text",
-            "iban": "Text",
-            "siret": "Text",
-            "rna": "Text",
-            "titre_identite": "Text",
-            "address": "Text",
-            "commune": "Text",
-            "departement": "Text",
-            "region": "Text",
-            "pays": "Text",
-            "carte": "Text",
-            "repetition": "Text",
-        }
-        return type_mapping.get(champ_type, "Text")
-
     # Colonnes fixes pour la table des dossiers
     dossier_columns = [
         {"id": "dossier_id", "type": "Text"},
@@ -378,79 +395,9 @@ def create_columns_from_schema(demarche_schema, demarche_number=None):
                 block_label = descriptor.get("label")
                 normalized_block_label = normalize_column_name(block_label)
 
-                # Colonnes de base pour ce bloc
-                block_columns = [
-                    {"id": "dossier_number", "type": "Int"},
-                    {"id": "block_id", "type": "Text"},
-                    {"id": "block_row_index", "type": "Int"},
-                    {"id": "block_row_id", "type": "Text"},
-                ]
-
-                block_has_carto = False  # Pour suivre si CE bloc a des champs carto
-
-                # Traiter les sous-champs du bloc répétable
-                for inner_descriptor in descriptor["champDescriptors"]:
-                    inner_type = inner_descriptor.get("type")
-                    inner_label = inner_descriptor.get("label")
-
-                    # Détecter les champs cartographiques
-                    if inner_type == "carte":
-                        has_carto_fields = True
-                        block_has_carto = True
-
-                    # Ajouter le champ normalisé à la table des blocs répétables
-                    normalized_label = normalize_column_name(inner_label)
-                    column_type = determine_column_type(
-                        inner_type
-                    )
-
-                    #  GESTION DES DOUBLONS pour ce bloc (utiliser block_columns)
-                    base_label = normalized_label
-                    counter = 1
-                    while any(col["id"] == normalized_label for col in block_columns):
-                        normalized_label = f"{base_label}_{counter}"
-                        counter += 1
-
-                    block_columns.append({"id": normalized_label, "type": column_type})
-
-                    # Sous-colonnes OCR d'une pièce justificative du bloc
-                    if (
-                        inner_descriptor.get("__typename")
-                        == "PieceJustificativeChampDescriptor"
-                    ):
-                        for column_id, ocr_type, _ in _pj_ocr_columns(
-                            inner_descriptor, pj_ocr_columns
-                        ):
-                            if not any(col["id"] == column_id for col in block_columns):
-                                block_columns.append(
-                                    {"id": column_id, "type": ocr_type}
-                                )
-
-                # Ajouter les colonnes géographiques si nécessaire pour CE bloc
-                if block_has_carto:
-                    geo_columns = [
-                        {"id": "geo_id", "type": "Text"},
-                        {"id": "geo_source", "type": "Text"},
-                        {"id": "geo_description", "type": "Text"},
-                        {"id": "geo_type", "type": "Text"},
-                        {"id": "geo_coordinates", "type": "Text"},
-                        {"id": "geo_wkt", "type": "Text"},
-                        {"id": "geo_commune", "type": "Text"},
-                        {"id": "geo_numero", "type": "Text"},
-                        {"id": "geo_section", "type": "Text"},
-                        {"id": "geo_prefixe", "type": "Text"},
-                        {"id": "geo_surface", "type": "Numeric"},
-                    ]
-
-                    for geo_col in geo_columns:
-                        if not any(col["id"] == geo_col["id"] for col in block_columns):
-                            block_columns.append(geo_col)
-
-                #  STOCKER dans le dict avec le label normalisé comme clé
-                repetable_blocks[normalized_block_label] = {
-                    "original_label": block_label,
-                    "columns": block_columns,
-                }
+                block = _repetable_block(block_label, descriptor, pj_ocr_columns)
+                repetable_blocks[normalized_block_label] = block
+                has_carto_fields = has_carto_fields or block["has_carto_fields"]
 
             # Détecter les champs cartographiques au niveau principal
             elif champ_type == "carte":
@@ -464,9 +411,7 @@ def create_columns_from_schema(demarche_schema, demarche_number=None):
                 "RepetitionChampDescriptor",
             ]:
                 normalized_label = normalize_column_name(champ_label)
-                column_type = determine_column_type(
-                    champ_type
-                )
+                column_type = _grist_column_type(champ_type)
 
                 #  GESTION DES DOUBLONS
                 base_label = normalized_label
@@ -483,107 +428,17 @@ def create_columns_from_schema(demarche_schema, demarche_number=None):
                     }
                 )
 
-            # ✨ Colonnes Commune
-            if descriptor.get("__typename") == "CommuneChampDescriptor":
-                normalized_label = normalize_column_name(champ_label)
-                commune_suffixes = [
-                    "nom",
-                    "code_postal",
-                    "departement",
-                    "code_insee",
-                    "code_departement",
-                ]
-                for suffix in commune_suffixes:
-                    commune_col_id = f"{normalized_label}_{suffix}"
-
-                    #  GESTION DES DOUBLONS pour colonnes communes
-                    base_col = commune_col_id
-                    counter = 1
-                    while any(col["id"] == commune_col_id for col in champ_columns):
-                        commune_col_id = f"{base_col}_{counter}"
-                        counter += 1
-
-                    champ_columns.append(
-                        {
-                            "id": commune_col_id,
-                            "fields": {
-                                "type": "Text",
-                                "label": f"{champ_label} - {suffix}",
-                            },
-                        }
-                    )
-
-            # ✨ Colonnes Pays (nom et code)
-            if descriptor.get("__typename") == "PaysChampDescriptor":
-                normalized_label = normalize_column_name(champ_label)
-                pays_suffixes = ["nom", "code"]
-                for suffix in pays_suffixes:
-                    pays_col_id = f"{normalized_label}_{suffix}"
-
-                    # Gestion des doublons
-                    base_col = pays_col_id
-                    counter = 1
-                    while any(col["id"] == pays_col_id for col in champ_columns):
-                        pays_col_id = f"{base_col}_{counter}"
-                        counter += 1
-
-                    champ_columns.append(
-                        {
-                            "id": pays_col_id,
-                            "fields": {
-                                "type": "Text",
-                                "label": f"{champ_label} - {suffix}",
-                            },
-                        }
-                    )
-
-            # ✨ Colonnes Région (nom et code)
-            if descriptor.get("__typename") == "RegionChampDescriptor":
-                normalized_label = normalize_column_name(champ_label)
-                region_suffixes = ["nom", "code"]
-                for suffix in region_suffixes:
-                    region_col_id = f"{normalized_label}_{suffix}"
-
-                    # Gestion des doublons
-                    base_col = region_col_id
-                    counter = 1
-                    while any(col["id"] == region_col_id for col in champ_columns):
-                        region_col_id = f"{base_col}_{counter}"
-                        counter += 1
-
-                    champ_columns.append(
-                        {
-                            "id": region_col_id,
-                            "fields": {
-                                "type": "Text",
-                                "label": f"{champ_label} - {suffix}",
-                            },
-                        }
-                    )
-
-            # ✨ Colonnes Département (nom et code)
-            if descriptor.get("__typename") == "DepartementChampDescriptor":
-                normalized_label = normalize_column_name(champ_label)
-                dept_suffixes = ["nom", "code"]
-                for suffix in dept_suffixes:
-                    dept_col_id = f"{normalized_label}_{suffix}"
-
-                    # Gestion des doublons
-                    base_col = dept_col_id
-                    counter = 1
-                    while any(col["id"] == dept_col_id for col in champ_columns):
-                        dept_col_id = f"{base_col}_{counter}"
-                        counter += 1
-
-                    champ_columns.append(
-                        {
-                            "id": dept_col_id,
-                            "fields": {
-                                "type": "Text",
-                                "label": f"{champ_label} - {suffix}",
-                            },
-                        }
-                    )
+            # Sous-colonnes des champs territoriaux (commune, pays…)
+            for suffix in TERRITORY_SUFFIXES.get(descriptor.get("__typename"), ()):
+                champ_columns.append(
+                    {
+                        "id": _free_column_id(
+                            f"{normalize_column_name(champ_label)}_{suffix}",
+                            champ_columns,
+                        ),
+                        "fields": {"type": "Text", "label": f"{champ_label} - {suffix}"},
+                    }
+                )
 
     # Traiter les descripteurs d'annotations
     if demarche_schema.get("activeRevision") and demarche_schema["activeRevision"].get(
@@ -612,66 +467,9 @@ def create_columns_from_schema(demarche_schema, demarche_number=None):
                 block_label = f"annotation_{descriptor.get('label')}"
                 normalized_block_label = normalize_column_name(block_label)
 
-                # Colonnes de base pour ce bloc
-                block_columns = [
-                    {"id": "dossier_number", "type": "Int"},
-                    {"id": "block_id", "type": "Text"},
-                    {"id": "block_row_index", "type": "Int"},
-                    {"id": "block_row_id", "type": "Text"},
-                ]
-
-                block_has_carto = False
-
-                # Traiter les sous-champs du bloc répétable
-                for inner_descriptor in descriptor["champDescriptors"]:
-                    inner_type = inner_descriptor.get("type")
-                    inner_label = inner_descriptor.get("label")
-
-                    # Détecter les champs cartographiques
-                    if inner_type == "carte":
-                        has_carto_fields = True
-                        block_has_carto = True
-
-                    # Ajouter le champ normalisé
-                    normalized_label = normalize_column_name(inner_label)
-                    column_type = determine_column_type(
-                        inner_type
-                    )
-
-                    # Gestion des doublons
-                    base_label = normalized_label
-                    counter = 1
-                    while any(col["id"] == normalized_label for col in block_columns):
-                        normalized_label = f"{base_label}_{counter}"
-                        counter += 1
-
-                    block_columns.append({"id": normalized_label, "type": column_type})
-
-                # Ajouter les colonnes géographiques si nécessaire
-                if block_has_carto:
-                    geo_columns = [
-                        {"id": "geo_id", "type": "Text"},
-                        {"id": "geo_source", "type": "Text"},
-                        {"id": "geo_description", "type": "Text"},
-                        {"id": "geo_type", "type": "Text"},
-                        {"id": "geo_coordinates", "type": "Text"},
-                        {"id": "geo_wkt", "type": "Text"},
-                        {"id": "geo_commune", "type": "Text"},
-                        {"id": "geo_numero", "type": "Text"},
-                        {"id": "geo_section", "type": "Text"},
-                        {"id": "geo_prefixe", "type": "Text"},
-                        {"id": "geo_surface", "type": "Numeric"},
-                    ]
-
-                    for geo_col in geo_columns:
-                        if not any(col["id"] == geo_col["id"] for col in block_columns):
-                            block_columns.append(geo_col)
-
-                # Stocker dans le dict avec le label normalisé comme clé
-                repetable_blocks[normalized_block_label] = {
-                    "original_label": block_label,
-                    "columns": block_columns,
-                }
+                block = _repetable_block(block_label, descriptor, pj_ocr_columns)
+                repetable_blocks[normalized_block_label] = block
+                has_carto_fields = has_carto_fields or block["has_carto_fields"]
                 continue  # Passer au descripteur suivant
 
             # Pour les annotations simples (non répétables)
@@ -685,9 +483,7 @@ def create_columns_from_schema(demarche_schema, demarche_number=None):
                 annotation_label = normalize_column_name(champ_label)
                 display_label = champ_label
 
-            column_type = determine_column_type(
-                champ_type
-            )
+            column_type = _grist_column_type(champ_type)
 
             #  GESTION DES DOUBLONS pour annotations
             base_label = annotation_label
@@ -874,6 +670,74 @@ def upsert_avis_records(
 
 
 # --- Helpers privés (module) ---
+
+
+def _grist_column_type(champ_type: str | None) -> str:
+    """Type de colonne Grist d'un type de champ DN, texte par défaut."""
+    return CHAMP_GRIST_TYPES.get(champ_type, "Text")
+
+
+def _free_column_id(column_id: str, columns: list[dict[str, Any]]) -> str:
+    """`column_id`, suffixé par `_1`, `_2`… s'il est déjà pris dans `columns`."""
+    taken_ids = {col["id"] for col in columns}
+    free_id = column_id
+    counter = 1
+    while free_id in taken_ids:
+        free_id = f"{column_id}_{counter}"
+        counter += 1
+    return free_id
+
+
+def _repetable_block(
+    block_label: str,
+    descriptor: dict[str, Any],
+    pj_ocr_columns: dict[str, list[tuple[str, str]]],
+) -> dict[str, Any]:
+    """
+    Table d'un bloc répétable : ses colonnes, et celles de chaque champ.
+
+    `descriptor_columns` donne, par id de descripteur, la colonne de la valeur
+    (clé None) et des sous-colonnes (clé : sous-libellé, ou id de colonne pour
+    l'OCR des pièces justificatives).
+    """
+    columns = [dict(column) for column in REPETABLE_BASE_COLUMNS]
+    descriptor_columns: dict[str, dict[str | None, str]] = {}
+    inner_descriptors = descriptor["champDescriptors"]
+
+    for inner in inner_descriptors:
+        column_id = _free_column_id(normalize_column_name(inner.get("label")), columns)
+        columns.append({"id": column_id, "type": _grist_column_type(inner.get("type"))})
+        champ_columns = descriptor_columns.setdefault(inner.get("id"), {})
+        champ_columns[None] = column_id
+
+        if inner.get("__typename") == "PieceJustificativeChampDescriptor":
+            for ocr_id, ocr_type, _ in _pj_ocr_columns(inner, pj_ocr_columns):
+                champ_columns[ocr_id] = ocr_id
+                if not any(col["id"] == ocr_id for col in columns):
+                    columns.append({"id": ocr_id, "type": ocr_type})
+
+    has_carto_fields = any(inner.get("type") == "carte" for inner in inner_descriptors)
+    if has_carto_fields:
+        for geo_column in REPETABLE_GEO_COLUMNS:
+            if not any(col["id"] == geo_column["id"] for col in columns):
+                columns.append(dict(geo_column))
+
+    # Ajoutées en dernier : les colonnes des tables existantes gardent leur id
+    for inner in inner_descriptors:
+        label = inner.get("label")
+        for suffix in TERRITORY_SUFFIXES.get(inner.get("__typename"), ()):
+            column_id = _free_column_id(
+                f"{normalize_column_name(label)}_{suffix}", columns
+            )
+            columns.append(_labeled_column(column_id, "Text", f"{label} - {suffix}"))
+            descriptor_columns[inner.get("id")][suffix] = column_id
+
+    return {
+        "original_label": block_label,
+        "columns": columns,
+        "descriptor_columns": descriptor_columns,
+        "has_carto_fields": has_carto_fields,
+    }
 
 
 def _pj_ocr_columns(

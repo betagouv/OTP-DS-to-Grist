@@ -2,14 +2,27 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from dn.extract import extract_repetable_blocks
 from grist.exceptions import GristReadError
+from grist.tables import create_columns_from_schema
 
 from sync.repetable_processor import (
     auto_fix_missing_columns_optimized,
-    extract_field_value,
     process_repetables_batch,
     get_existing_repetable_rows,
 )
+
+
+def sync_repetables(client, dossiers, table_ids, column_types, **kwargs):
+    """Extrait les lignes des dossiers puis les écrit, comme le pipeline."""
+    rows = [
+        row
+        for dossier in dossiers
+        for row in extract_repetable_blocks(dossier, kwargs.get("problematic_ids"))
+    ]
+    return process_repetables_batch(
+        client, dossiers, rows, table_ids, column_types, **kwargs
+    )
 
 
 class TestAutoFixMissingColumnsOptimized:
@@ -245,7 +258,7 @@ class TestProcessRepetablesBatchRecords:
                 return_value={},
             ),
         ):
-            success, errors = process_repetables_batch(
+            success, errors = sync_repetables(
                 self.client, [self._dossier()], self._table_ids(), self._column_types()
             )
         assert (success, errors) == (1, 0)
@@ -292,7 +305,7 @@ class TestProcessRepetablesBatchRecords:
         }
         self.client.post_records.return_value = self._mock_response(201)
         with patch("sync.repetable_processor.get_existing_repetable_rows", return_value={}):
-            process_repetables_batch(
+            sync_repetables(
                 self.client, [dossier], self._table_ids(), column_types
             )
 
@@ -311,7 +324,7 @@ class TestProcessRepetablesBatchRecords:
             "sync.repetable_processor.get_existing_repetable_rows",
             return_value={},
         ):
-            return process_repetables_batch(
+            return sync_repetables(
                 self.client, [dossier], self._table_ids(), self._column_types()
             )
 
@@ -339,7 +352,7 @@ class TestProcessRepetablesBatchRecords:
                 return_value=existing_rows,
             ),
         ):
-            success, errors = process_repetables_batch(
+            success, errors = sync_repetables(
                 self.client, [self._dossier()], self._table_ids(), self._column_types()
             )
         assert (success, errors) == (1, 0)
@@ -363,7 +376,7 @@ class TestProcessRepetablesBatchRecords:
                 return_value=existing_rows,
             ),
         ):
-            success, errors = process_repetables_batch(
+            success, errors = sync_repetables(
                 self.client, [self._dossier()], self._table_ids(), self._column_types()
             )
         assert (success, errors) == (1, 0)
@@ -384,7 +397,7 @@ class TestProcessRepetablesBatchRecords:
                 return_value={},
             ),
         ):
-            success, errors = process_repetables_batch(
+            success, errors = sync_repetables(
                 self.client, [self._dossier()], self._table_ids(), self._column_types()
             )
         assert (success, errors) == (0, 1)
@@ -404,7 +417,7 @@ class TestProcessRepetablesBatchRecords:
                 return_value=(True, None),
             ) as mock_auto_fix,
         ):
-            success, errors = process_repetables_batch(
+            success, errors = sync_repetables(
                 self.client, [self._dossier()], self._table_ids(), self._column_types()
             )
         assert (success, errors) == (1, 0)
@@ -425,7 +438,7 @@ class TestProcessRepetablesBatchRecords:
         with patch(
             "sync.repetable_processor.get_existing_repetable_rows"
         ) as mock_fetch:
-            success, errors = process_repetables_batch(
+            success, errors = sync_repetables(
                 self.client,
                 [self._dossier()],
                 self._table_ids(),
@@ -446,7 +459,7 @@ class TestProcessRepetablesBatchRecords:
         with patch(
             "sync.repetable_processor.get_existing_repetable_rows"
         ) as mock_fetch:
-            success, errors = process_repetables_batch(
+            success, errors = sync_repetables(
                 self.client,
                 [self._dossier()],
                 self._table_ids(),
@@ -469,7 +482,7 @@ class TestProcessRepetablesBatchRecords:
             "sync.repetable_processor.get_existing_repetable_rows",
             return_value={"row_1": 77},
         ) as mock_fetch:
-            process_repetables_batch(
+            sync_repetables(
                 self.client,
                 [self._dossier()],
                 self._table_ids(),
@@ -491,7 +504,7 @@ class TestProcessRepetablesBatchRecords:
             side_effect=GristReadError("Demarche_123_maquettes", response),
         ):
             with pytest.raises(GristReadError):
-                process_repetables_batch(
+                sync_repetables(
                     self.client,
                     [self._dossier()],
                     self._table_ids(),
@@ -508,7 +521,7 @@ class TestProcessRepetablesBatchRecords:
             "sync.repetable_processor.get_existing_repetable_rows",
             return_value={},
         ) as mock_fetch:
-            process_repetables_batch(
+            sync_repetables(
                 self.client,
                 [self._dossier()],
                 self._table_ids(),
@@ -528,7 +541,7 @@ class TestProcessRepetablesBatchRecords:
             "sync.repetable_processor.auto_fix_missing_columns_optimized",
             return_value=(True, self._created_response([{"id": 5}])),
         ):
-            success, errors = process_repetables_batch(
+            success, errors = sync_repetables(
                 self.client,
                 [self._dossier()],
                 self._table_ids(),
@@ -545,7 +558,7 @@ class TestProcessRepetablesBatchRecords:
         self.client.post_records.return_value = self._created_response([{"id": 100}])
         other_dossier = self._dossier()
         other_dossier["number"] = 456
-        success, errors = process_repetables_batch(
+        success, errors = sync_repetables(
             self.client,
             [other_dossier],
             self._table_ids(),
@@ -574,7 +587,7 @@ class TestProcessRepetablesBatchRecords:
             )
         }
         self.client.patch_records.return_value = self._mock_response(200)
-        success, errors = process_repetables_batch(
+        success, errors = sync_repetables(
             self.client,
             [self._dossier()],
             self._table_ids(),
@@ -613,7 +626,7 @@ class TestProcessRepetablesBatchRecords:
             }
         }
         self.client.patch_records.return_value = self._mock_response(200)
-        success, errors = process_repetables_batch(
+        success, errors = sync_repetables(
             self.client,
             [dossier],
             self._table_ids(),
@@ -687,7 +700,7 @@ class TestProcessRepetablesBatchPurge:
         return {"maquettes": columns, "annotation_suivi": columns}
 
     def _run(self, dossiers, cache, **kwargs):
-        return process_repetables_batch(
+        return sync_repetables(
             self.client,
             dossiers,
             self._table_ids(),
@@ -728,10 +741,15 @@ class TestProcessRepetablesBatchPurge:
         self._run([self._dossier([self._row("r1")])], cache)
         self.client.delete_records.assert_not_called()
 
-    def test_extraction_error_blocks_purge(self):
-        """erreur d'extraction d'une ligne -> aucune purge pour ce dossier"""
+    def test_row_error_blocks_purge(self):
+        """ligne impossible à préparer -> aucune purge pour ce dossier"""
         cache = {"maquettes": {"123:r1": 1, "123:r2": 2}}
-        broken_row = {"id": "r1", "champs": [{"__typename": "TextChamp"}]}
+        broken_carte = {
+            "__typename": "CarteChamp",
+            "label": "Carte",
+            "geoAreas": [{"id": "g1", "geometry": None}],
+        }
+        broken_row = {"id": "r1", "champs": [broken_carte]}
         _, errors = self._run([self._dossier([broken_row])], cache)
         assert errors == 1
         self.client.delete_records.assert_not_called()
@@ -806,48 +824,185 @@ class TestProcessRepetablesBatchPurge:
         assert self._deleted("Demarche_123_maquettes") == [[0, 1], [2, 3], [4]]
 
 
-class TestExtractFieldValue:
-    """Valeur d'un champ de bloc répétable."""
+def make_descriptor(typename, descriptor_id, label, champ_type):
+    return {
+        "__typename": f"{typename}Descriptor",
+        "id": descriptor_id,
+        "type": champ_type,
+        "label": label,
+    }
 
-    def test_siret_nominal(self):
-        """Un SIRET affiche le numéro et la raison sociale."""
-        etablissement = {
-            "siret": "12345678900011",
-            "entreprise": {"raisonSociale": "ACME"},
+
+def make_champ(typename, descriptor_id, label, **fields):
+    return {
+        "__typename": typename,
+        "id": f"champ_{descriptor_id}",
+        "champDescriptorId": descriptor_id,
+        "label": label,
+        **fields,
+    }
+
+
+class TestProcessRepetablesBatchColumns:
+    """Valeurs écrites dans les colonnes créées d'après le schéma"""
+
+    TABLE_IDS = {"lieux": "Demarche_123_repetable_lieux"}
+
+    def setup_method(self):
+        self.client = MagicMock()
+        created = self.client.post_records.return_value
+        created.status_code = 201
+        created.json.side_effect = lambda: {
+            "records": [
+                {"id": index}
+                for index, _ in enumerate(self.client.post_records.call_args.args[1], 1)
+            ]
         }
-        field = {"__typename": "SiretChamp", "etablissement": etablissement}
+        self.client.patch_records.return_value.status_code = 200
 
-        assert extract_field_value(field) == ("12345678900011 - ACME", etablissement)
-
-    def test_siret_entreprise_null(self):
-        """Une entreprise nulle côté DN laisse le SIRET seul."""
-        etablissement = {"siret": "12345678900011", "entreprise": None}
-        field = {"__typename": "SiretChamp", "etablissement": etablissement}
-
-        assert extract_field_value(field) == ("12345678900011", etablissement)
-
-    def test_commune_nominal(self):
-        """Une commune affiche nom, code et département."""
-        commune = {"name": "Albi", "code": "81004", "postalCode": "81000"}
-        departement = {"name": "Tarn", "code": "81"}
-        field = {
-            "__typename": "CommuneChamp",
-            "commune": commune,
-            "departement": departement,
+    def _column_types(self, *descriptors):
+        schema = {
+            "activeRevision": {
+                "champDescriptors": [
+                    {
+                        "__typename": "RepetitionChampDescriptor",
+                        "id": "desc_bloc",
+                        "type": "repetition",
+                        "label": "Lieux",
+                        "champDescriptors": list(descriptors),
+                    }
+                ]
+            }
         }
+        return create_columns_from_schema(schema)[0]["repetable_blocks"]
 
-        assert extract_field_value(field) == (
-            "Albi (81004), Tarn",
-            {"commune": commune, "departement": departement},
+    def _sync(self, champs, *descriptors, existing_rows=None):
+        """Synchronise une ligne de bloc et renvoie ses enregistrements écrits"""
+        block = {
+            "__typename": "RepetitionChamp",
+            "id": "bloc",
+            "label": "Lieux",
+            "rows": [{"id": "r1", "champs": champs}],
+        }
+        sync_repetables(
+            self.client,
+            [{"number": 123, "champs": [block], "annotations": []}],
+            self.TABLE_IDS,
+            self._column_types(*descriptors),
+            existing_rows_cache={"lieux": existing_rows or {}},
         )
+        write = self.client.patch_records if existing_rows else self.client.post_records
+        return [
+            {
+                column: value
+                for column, value in record["fields"].items()
+                if column != "dossier_number" and not column.startswith("block_")
+            }
+            for record in write.call_args.args[1]
+        ]
 
-    def test_commune_null(self):
-        """Une commune nulle côté DN ne fait pas échouer la ligne."""
-        field = {
-            "__typename": "CommuneChamp",
-            "commune": None,
-            "departement": None,
-            "stringValue": "",
-        }
+    COMMUNE = make_descriptor("CommuneChamp", "desc_commune", "Commune", "communes")
 
-        assert extract_field_value(field) == ("", None)
+    def test_commune_fills_sub_columns(self):
+        """commune -> mêmes valeur et sous-colonnes que dans la table des champs"""
+        champ = make_champ(
+            "CommuneChamp",
+            "desc_commune",
+            "Commune",
+            commune={"name": "Auch", "code": "32013", "postalCode": "32000"},
+            departement={"name": "Gers", "code": "32"},
+        )
+        assert self._sync([champ], self.COMMUNE) == [
+            {
+                "commune": "Auch (32000), Gers",
+                "commune_nom": "Auch",
+                "commune_code_postal": "32000",
+                "commune_departement": "Gers",
+                "commune_code_insee": "32013",
+                "commune_code_departement": "32",
+            }
+        ]
+
+    def test_emptied_commune_clears_sub_columns(self):
+        """commune vidée dans DN -> sous-colonnes vidées dans Grist"""
+        champ = make_champ(
+            "CommuneChamp", "desc_commune", "Commune", commune=None, stringValue=""
+        )
+        assert self._sync([champ], self.COMMUNE, existing_rows={"123:r1": 7}) == [
+            {
+                "commune": "",
+                "commune_nom": None,
+                "commune_code_postal": None,
+                "commune_departement": None,
+                "commune_code_insee": None,
+                "commune_code_departement": None,
+            }
+        ]
+
+    def test_emptied_date_is_cleared(self):
+        """date vidée dans DN -> None envoyé à Grist, l'ancienne n'est pas gardée"""
+        descriptor = make_descriptor("DateChamp", "desc_date", "Début", "date")
+        champ = make_champ("DateChamp", "desc_date", "Début", date=None)
+        assert self._sync([champ], descriptor, existing_rows={"123:r1": 7}) == [
+            {"debut": None}
+        ]
+
+    def test_duplicate_labels_keep_their_column(self):
+        """deux champs de même libellé -> chacun sa colonne, quel que soit l'ordre
+        des champs reçus"""
+        descriptors = [
+            make_descriptor("TextChamp", "desc_1", "Nom", "text"),
+            make_descriptor("TextChamp", "desc_2", "Nom", "text"),
+        ]
+        first = make_champ("TextChamp", "desc_1", "Nom", stringValue="Ada")
+        second = make_champ("TextChamp", "desc_2", "Nom", stringValue="Alan")
+        expected = [{"nom": "Ada", "nom_1": "Alan"}]
+        assert self._sync([first, second], *descriptors) == expected
+        assert self._sync([second, first], *descriptors) == expected
+
+    def test_renamed_field_keeps_its_column(self):
+        """libellé différent dans un ancien dossier -> colonne du descripteur"""
+        descriptor = make_descriptor("TextChamp", "desc_1", "Nom complet", "text")
+        champ = make_champ("TextChamp", "desc_1", "Nom", stringValue="Ada")
+        assert self._sync([champ], descriptor) == [{"nom_complet": "Ada"}]
+
+    def test_field_missing_from_schema(self):
+        """champ d'une ancienne version du formulaire -> écrit s'il est rempli,
+        ignoré sinon, et sans sous-colonnes"""
+        descriptor = make_descriptor("TextChamp", "desc_1", "Nom", "text")
+        filled = make_champ(
+            "PaysChamp", "old_1", "Pays", pays={"name": "France", "code": "FR"}
+        )
+        empty = make_champ("DateChamp", "old_2", "Début", date=None)
+        assert self._sync([filled, empty], descriptor) == [{"pays": "France (FR)"}]
+
+    def test_one_record_per_geo_area(self):
+        """champ carte à deux zones -> une ligne par zone, avec les autres champs"""
+        descriptors = [
+            make_descriptor("TextChamp", "desc_1", "Nom", "text"),
+            make_descriptor("CarteChamp", "desc_2", "Parcelles", "carte"),
+        ]
+        champs = [
+            make_champ("TextChamp", "desc_1", "Nom", stringValue="Ada"),
+            make_champ(
+                "CarteChamp",
+                "desc_2",
+                "Parcelles",
+                geoAreas=[
+                    {"id": "g1", "source": "cadastre", "description": "P1"},
+                    {"id": "g2", "source": "cadastre", "description": None},
+                ],
+            ),
+        ]
+        records = self._sync(champs, *descriptors)
+        assert [record["geo_id"] for record in records] == ["g1", "g2"]
+        for record in records:
+            assert record["nom"] == "Ada"
+            assert record["field_name"] == "parcelles"
+            assert record["parcelles"] == (
+                "Zone 1: cadastre - P1; Zone 2: cadastre - Sans description"
+            )
+            assert record.keys() <= {
+                column["id"]
+                for column in self._column_types(*descriptors)["lieux"]["columns"]
+            }

@@ -1963,6 +1963,53 @@ class TestRepetableBlocks:
         assert result is True
         assert sorted(server.column(REPETABLE_TABLE, "nom")) == ["Ada", "Alan", "Grace"]
 
+    def test_existing_table_gets_territory_sub_columns(self):
+        """table créée avant les sous-colonnes -> complétée, et remplie à la
+        synchro complète sans recréer la ligne"""
+        commune = {
+            "__typename": "CommuneChamp",
+            "id": "champ_commune",
+            "champDescriptorId": "desc_commune",
+            "label": "Commune",
+            "stringValue": "Auch (32000)",
+            "commune": {"name": "Auch", "code": "32013", "postalCode": "32000"},
+            "departement": {"name": "Gers", "code": "32"},
+        }
+        schema = make_schema_with_repetable_block()
+        schema["activeRevision"]["champDescriptors"][-1]["champDescriptors"].append(
+            {
+                "__typename": "CommuneChampDescriptor",
+                "id": "desc_commune",
+                "type": "communes",
+                "label": "Commune",
+            }
+        )
+        row = make_member_row("l1", "Ada")
+        row["champs"].append(commune)
+        server = FakeGristServer(with_demarche_tables=False)
+        server.tables[REPETABLE_TABLE] = dict.fromkeys(
+            ("dossier_number", "block_id", "block_row_index", "block_row_id")
+            + ("nom", "commune"),
+            "Text",
+        )
+        server._insert(
+            REPETABLE_TABLE,
+            {"dossier_number": 1, "block_row_id": "l1", "commune": "Auch (32013), Gers"},
+        )
+
+        result, _ = run_pipeline(
+            server,
+            FakeDemarchesServer([make_dossier(1, champs=[make_members_block(row)])]),
+            schema=schema,
+            parallel=False,
+        )
+
+        assert result is True
+        assert REPETABLE_TABLE not in server.created_tables
+        assert server.column(REPETABLE_TABLE, "commune") == ["Auch (32000), Gers"]
+        assert server.column(REPETABLE_TABLE, "commune_code_insee") == ["32013"]
+        assert server.column(REPETABLE_TABLE, "commune_code_departement") == ["32"]
+
     def test_emptied_block_purge_requested(self):
         """bloc vidé dans DN -> la suppression de ses lignes est demandée à Grist"""
         server = FakeGristServer(with_demarche_tables=False)

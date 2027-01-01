@@ -725,7 +725,7 @@ def process_demarche_for_grist_optimized(
                 # Grouper par bloc (libellé normalisé, comme les clés de table)
                 rows_by_block = {}
                 for row in all_repetable_rows:
-                    block_key = normalize_column_name(row.get("block_label", ""))
+                    block_key = normalize_column_name(row.block_label)
                     rows_by_block.setdefault(block_key, []).append(row)
 
                 # Tous les blocs ayant une table, même sans ligne dans cette page :
@@ -748,6 +748,7 @@ def process_demarche_for_grist_optimized(
                         success_count, error_count = process_repetables_batch(
                             client,
                             list(prepared_dossiers.values()),
+                            rows,
                             {normalized_block: block_table_id},
                             {
                                 normalized_block: column_types["repetable_blocks"][
@@ -766,7 +767,7 @@ def process_demarche_for_grist_optimized(
                                 f"{error_count} échecs"
                             )
                         if error_count:
-                            for number in extract_dossier_numbers(rows) or set(
+                            for number in {row.dossier_number for row in rows} or set(
                                 prepared_dossiers
                             ):
                                 fail_dossier(
@@ -780,7 +781,7 @@ def process_demarche_for_grist_optimized(
                         log_error(
                             f"  Erreur traitement bloc '{normalized_block}': {str(e)}"
                         )
-                        for number in extract_dossier_numbers(rows) or set(
+                        for number in {row.dossier_number for row in rows} or set(
                             prepared_dossiers
                         ):
                             fail_dossier(number, f"Bloc '{normalized_block}' : {e}")

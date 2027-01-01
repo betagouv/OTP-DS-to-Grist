@@ -1281,11 +1281,7 @@ def labels_in_repetable_row(champs, problematic_ids):
     )
     flat = dossier_to_flat_data(make_dossier([bloc]), problematic_ids=problematic_ids)
     assert len(flat["repetable_rows"]) == 1
-    return [
-        key
-        for key in flat["repetable_rows"][0]
-        if key != "dossier_number" and not key.startswith("block_")
-    ]
+    return [field.label for field in flat["repetable_rows"][0].fields]
 
 
 @pytest.mark.parametrize(
