@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.1](https://github.com/betagouv/OTP-DS-to-Grist/compare/v0.9.0...v0.9.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **grist:** ne plus rejouer les écritures en erreur pour éviter les doublons ([#699](https://github.com/betagouv/OTP-DS-to-Grist/issues/699)) ([f4b6a3a](https://github.com/betagouv/OTP-DS-to-Grist/commit/f4b6a3af9b04a5adec0b7eca7567b9156304c4df))
+
 ## [0.9.0](https://github.com/betagouv/OTP-DS-to-Grist/compare/v0.8.0...v0.9.0) (2027-01-01)
 
 
