@@ -3,7 +3,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from dn.extract import PJ_OCR_VALUE_KEYS, extract_repetable_blocks
-from grist.exceptions import GristReadError
+from grist.exceptions import GristReadError, GristWriteError
 from grist.tables import (
     DELETED_COLUMN_ID,
     DELETION_DATE_COLUMN_ID,
@@ -59,6 +59,14 @@ class TestEnsureSyncTableStructure:
             {"id": "nouveau_col", "type": "Text"}
         ]
         mock_demandeur.assert_called_once_with(123)
+
+    def test_add_columns_error_raises(self):
+        """ajout de colonnes en échec -> GristWriteError, la synchro s'arrête"""
+        self.client.get_columns.return_value = {"existant": "Text"}
+        self.client.add_columns.return_value.status_code = 502
+
+        with pytest.raises(GristWriteError):
+            ensure_sync_table_structure(self.client, 123, self._column_types())
 
     def test_get_error_no_post(self):
         """GET en échec -> aucun POST de colonnes"""
@@ -548,3 +556,14 @@ class TestUpsertAvisRecords:
         self.client.get_records.assert_called_once()
         self.client.post_records.assert_not_called()
         self.client.patch_records.assert_not_called()
+
+    @pytest.mark.parametrize("method", ["post_records", "patch_records"])
+    def test_write_http_error_raises(self, method):
+        """POST ou PATCH en échec -> GristWriteError, jamais un succès muet"""
+        self._mock_existing([{"id": 100, "fields": {"avis_id": 1}}])
+        getattr(self.client, method).return_value.status_code = 502
+
+        with pytest.raises(GristWriteError):
+            upsert_avis_records(
+                self.client, self.TABLE_ID, [{"avis_id": 1}, {"avis_id": 2}]
+            )

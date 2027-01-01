@@ -1499,6 +1499,21 @@ class TestResumeMarkerOnFailedDossiers:
     CURSOR = "2023-01-01T00:00:00Z"
     DATES = SinceDates(modified_dossiers_since=CURSOR, deleted_dossiers_since=CURSOR)
 
+    def test_avis_failure_keeps_marker(self):
+        """Échec d'écriture des avis : les autres tables sont écrites, les
+        dates restent en place pour que les avis soient redemandés à DN."""
+        server = FakeGristServer(failing_writes={AVIS_TABLE})
+        dn_server = FakeDemarchesServer([make_dossier(1)])
+
+        result, mocks = run_pipeline(
+            server, dn_server, dates=self.DATES, parallel=False
+        )
+
+        assert result is True
+        assert server.column(DOSSIERS_TABLE, "dossier_number") == [1]
+        assert server.rows(AVIS_TABLE) == []
+        assert mocks.next_dates == self.DATES
+
     def test_champs_failure_keeps_marker_then_next_run_recovers(self):
         """Échec d'écriture sur la table champs seule : dates inchangées ; au
         run suivant, depuis ces dates, les champs sont écrits.

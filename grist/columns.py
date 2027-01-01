@@ -14,6 +14,7 @@ comme les fiches de détail.
 """
 
 from grist.client import GristClient
+from grist.exceptions import GristWriteError
 from grist.utils import normalize_column_name
 from utils.log import log, log_error, log_verbose
 
@@ -117,8 +118,8 @@ def add_id_columns_based_on_annotations(client, table_id, annotations):
             response = client.add_columns(table_id, columns_to_add)
 
             if response.status_code != 200:
-                log_error(f"Erreur lors de l'ajout des colonnes d'ID: {response.text}")
-            else:
-                log("Colonnes d'ID ajoutées avec succès")
+                raise GristWriteError(table_id, response)
 
-                return [col["id"] for col in columns_to_add]
+            log("Colonnes d'ID ajoutées avec succès")
+
+            return [col["id"] for col in columns_to_add]

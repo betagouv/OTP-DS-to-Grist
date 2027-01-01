@@ -1888,7 +1888,8 @@ class TestGristClientSession:
         assert https_adapter.max_retries.total == 3
         assert https_adapter.max_retries.backoff_factor == 1
         assert https_adapter.max_retries.status_forcelist == [500, 502, 503, 504]
-        assert https_adapter.max_retries.allowed_methods is None
+        # Les écritures ne sont jamais rejouées
+        assert https_adapter.max_retries.allowed_methods == {"GET", "HEAD", "OPTIONS"}
         assert https_adapter.max_retries.raise_on_status is False
         http_adapter = session.get_adapter("http://grist.example.com")
         assert http_adapter is https_adapter

@@ -16,7 +16,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from grist.client import GristClient, extract_dossier_numbers
-from grist.exceptions import GristReadError
+from grist.exceptions import GristReadError, GristWriteError
 from grist.column_cache import ColumnCache
 from grist.columns import add_id_columns_based_on_annotations, hide_columns_with_id
 from grist.formatter import format_value
@@ -805,7 +805,12 @@ def process_demarche_for_grist_optimized(
                     table_ids["avis"] = create_avis_table(client, demarche_number)
                     log(f"  Table avis créée: {table_ids['avis']}")
 
-                upsert_avis_records(client, table_ids["avis"], all_avis_records)
+                try:
+                    upsert_avis_records(client, table_ids["avis"], all_avis_records)
+                except GristWriteError as e:
+                    log_error(e.full_message())
+                    for avis_record in all_avis_records:
+                        fail_dossier(avis_record["dossier_number"], f"Avis : {e}")
 
             if all_avis_records:
                 log_verbose(f"[TIMING] Après avis: {time.time() - page_start:.1f}s")
