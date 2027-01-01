@@ -1,5 +1,5 @@
 """
-Tests unitaires pour app.py — fonction vite_asset
+Tests unitaires pour app.py — fonctions vite_asset et _version_info
 """
 
 import json
@@ -7,7 +7,7 @@ from unittest.mock import patch
 from pathlib import Path
 
 import pytest
-from app import vite_asset
+from app import _version_info, vite_asset
 
 
 class TestViteAsset:
@@ -99,3 +99,13 @@ class TestViteAsset:
         ):
             with pytest.raises(KeyError):
                 vite_asset("src/nonexistent.js")
+
+
+class TestVersionInfo:
+    def test_release_url_pointe_sur_l_entree_du_changelog(self, monkeypatch):
+        # Sans mock du fichier : vérifie aussi que CHANGELOG_PATH est correct
+        monkeypatch.setenv("APP_VERSION", "0.8")
+
+        release_url = _version_info()["release_url"]
+
+        assert release_url.endswith("CHANGELOG.md#080-2026-07-10")
