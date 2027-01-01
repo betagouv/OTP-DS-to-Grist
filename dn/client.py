@@ -1,4 +1,5 @@
 import os
+import re
 from collections.abc import Iterator
 from typing import Any, Dict, List
 
@@ -1339,6 +1340,15 @@ def _http_access_error(error: requests.HTTPError) -> DemarcheAccessError:
     if any("expired" in message.lower() for message in messages):
         return DemarcheNoAccessError(
             "Le jeton API Démarches numériques est expiré", detail=detail
+        )
+
+    refused = re.search(r"forbidden network\. Add (\S+)", raw)
+    if status_code == 403 and refused:
+        return DemarcheNoAccessError(
+            "Le jeton est refusé : l'adresse IP du serveur OTP n'est pas autorisée. "
+            "Dans Démarche numérique, ouvrez votre profil et ajoutez "
+            f"{refused.group(1)} aux adresses autorisées de ce jeton.",
+            detail=detail,
         )
 
     if status_code is None or status_code >= 500 or status_code == 429:
