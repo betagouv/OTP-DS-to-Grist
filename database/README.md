@@ -22,6 +22,8 @@ au lancement de `poe dev`, jamais au démarrage de l'application.
   synchronisation incrémentale suivante (voir `sync/README.md`)
 - `ip_blocklist` : Bannissements d'IP en cours (nombre de bannissements, fin de ban)
 - `otp_config_ips` : Dernier passage de chaque IP sur chaque configuration (exploitation)
+- `dn_webhook_deliveries` : Notifications webhook reçues de DN, gardées brutes 7 jours
+  pour les tests de réception
 
 ## Dates
 

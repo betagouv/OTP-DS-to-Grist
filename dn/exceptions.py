@@ -36,3 +36,7 @@ class DnGraphQLError(OTPDNException, OTPExternalAPIError):
 
 class DnTokenNotConfiguredError(OTPDNException, OTPValueError):
     """Le token d'API DN n'est pas configuré."""
+
+
+class WebhookSecretInvalidError(OTPDNException, OTPValueError):
+    """Le secret de webhook DN configuré n'est pas un secret `whsec_...` lisible."""

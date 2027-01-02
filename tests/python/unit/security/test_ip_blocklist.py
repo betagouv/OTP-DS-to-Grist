@@ -159,6 +159,9 @@ class TestShouldIgnorePath:
     def test_chemin_hors_static_non_ignore(self):
         assert should_ignore_path("/wp-login.php") is False
 
+    def test_reception_webhooks_dn_ignoree(self):
+        assert should_ignore_path("/api/webhooks/dn") is True
+
     def test_api_non_ignore(self):
         assert should_ignore_path("/api/config") is False
 

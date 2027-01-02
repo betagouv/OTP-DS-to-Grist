@@ -10,7 +10,9 @@ BAN_BASE_SECONDS = 3600
 # theorie, mais sa representation s'arrete au 19e bannissement.
 BAN_MAX_SECONDS = 999_999_999 * 86400
 
-IGNORED_PATHS = frozenset({"/static"})
+# Les refus de la réception des webhooks DN (401, 413) ne sont pas comptés :
+# ils viennent des serveurs de DN, qui ne doivent jamais être bannis
+IGNORED_PATHS = frozenset({"/static", "/api/webhooks/dn"})
 IGNORED_PATH_PREFIXES = ("/static/",)
 
 
